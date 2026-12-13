@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using LibVLCSharp.Platforms.Windows;
 using LibVLCSharp.Shared;
@@ -10,26 +11,201 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.Storage.Pickers;
+using Windows.Graphics.Imaging;
+using Color = Windows.UI.Color;
 
 namespace GameLauncher;
 
+public sealed record LauncherCard(string Name, GameEntry? Game = null)
+{
+    public ImageSource? CardArtwork { get; init; }
+    public ImageSource? HeroArtwork { get; init; }
+    public ImageSource? GameIcon { get; init; }
+    public Brush? CardBackdrop { get; init; }
+    public Color? ThemeAccent { get; init; }
+    public bool UseLightIconPlate { get; init; }
+    public bool HasCardArtwork => CardArtwork is not null;
+    public bool ShowsIconArtwork => CardArtwork is null;
+    public bool HasGame => Game is not null;
+    public bool ShowGameIconPlaceholder => HasGame && GameIcon is null;
+}
+
 public sealed partial class MainPage : Page
 {
-    private readonly ObservableCollection<GameEntry> _games = [];
+    internal const double CompactHeaderWidth = 520;
+    private const double ReferenceWidth = 1672;
+    private const double CardGap = 16;
+    private const int CoverDecodeWidth = 1024;
+    private const int HeroDecodeWidth = 2048;
+
+    private readonly ObservableCollection<LauncherCard> _cards = [];
     private WindowId _windowId;
     private LibVLC? _vlc;
     private MediaPlayer? _player;
+    private ScrollViewer? _libraryScrollViewer;
+    private long _scrollableWidthToken;
     private bool _previewInitializationFailed;
     private bool _isEditing = true;
+    private double _captionInset;
+    private string? _previewName;
 
     public MainPage()
     {
         InitializeComponent();
-        Games.ItemsSource = _games;
-        AddGameButton.IsEnabled = false;
+        Games.ItemsSource = _cards;
         Loaded += LoadLibrary;
+    }
+
+    internal void SetCaptionInset(double inset)
+    {
+        _captionInset = inset;
+        UpdateLayoutMetrics();
+    }
+
+    private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateLayoutMetrics();
+
+    private void Games_Loaded(object sender, RoutedEventArgs e)
+    {
+        Games.ApplyTemplate();
+        _libraryScrollViewer = FindScrollViewer(Games);
+        if (_libraryScrollViewer is { } viewer)
+        {
+            viewer.ViewChanged += LibraryScroll_ViewChanged;
+            _scrollableWidthToken = viewer.RegisterPropertyChangedCallback(ScrollViewer.ScrollableWidthProperty,
+                (_, _) => UpdateLibraryArrows());
+        }
+
+        UpdateLayoutMetrics();
+        UpdateLibraryArrows();
+    }
+
+    private void Games_Unloaded(object sender, RoutedEventArgs e)
+    {
+        if (_libraryScrollViewer is { } viewer)
+        {
+            viewer.ViewChanged -= LibraryScroll_ViewChanged;
+            viewer.UnregisterPropertyChangedCallback(ScrollViewer.ScrollableWidthProperty, _scrollableWidthToken);
+            _libraryScrollViewer = null;
+        }
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        if (root is ScrollViewer viewer)
+        {
+            return viewer;
+        }
+
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            if (FindScrollViewer(VisualTreeHelper.GetChild(root, index)) is { } childViewer)
+            {
+                return childViewer;
+            }
+        }
+
+        return null;
+    }
+
+    private void LibraryScroll_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => UpdateLibraryArrows();
+
+    private void UpdateLibraryArrows()
+    {
+        double offset = _libraryScrollViewer?.HorizontalOffset ?? 0;
+        double limit = _libraryScrollViewer?.ScrollableWidth ?? 0;
+        bool canGoBack = offset > 1;
+        bool canGoForward = offset < limit - 1;
+        bool moveFocus = (!canGoBack && PreviousGamesButton.FocusState == FocusState.Keyboard) ||
+            (!canGoForward && NextGamesButton.FocusState == FocusState.Keyboard);
+
+        PreviousGamesButton.Visibility = canGoBack ? Visibility.Visible : Visibility.Collapsed;
+        NextGamesButton.Visibility = canGoForward ? Visibility.Visible : Visibility.Collapsed;
+
+        if (moveFocus)
+        {
+            Control focusTarget = canGoBack ? PreviousGamesButton : canGoForward ? NextGamesButton : Games;
+            focusTarget.Focus(FocusState.Keyboard);
+        }
+    }
+
+    private void PreviousGames_Click(object sender, RoutedEventArgs e) => ScrollLibrary(-1);
+
+    private void NextGames_Click(object sender, RoutedEventArgs e) => ScrollLibrary(1);
+
+    private void ScrollLibrary(int direction)
+    {
+        if (_libraryScrollViewer is not { } viewer)
+        {
+            return;
+        }
+
+        double step = viewer.ViewportWidth;
+        if (Games.ItemsPanelRoot is ItemsWrapGrid { ItemWidth: > 0 } panel)
+        {
+            step = Math.Max(1, Math.Floor(step / panel.ItemWidth)) * panel.ItemWidth;
+        }
+
+        double offset = Math.Clamp(viewer.HorizontalOffset + direction * step, 0, viewer.ScrollableWidth);
+        viewer.ChangeView(offset, null, null);
+    }
+
+    private void UpdateLayoutMetrics()
+    {
+        double width = Viewport.ActualWidth;
+        if (width <= 0)
+        {
+            return;
+        }
+
+        double scale = Math.Clamp(width / ReferenceWidth, 0.56, 1.3);
+        double gutter = Math.Max(14, width * 45 / ReferenceWidth);
+        double bottom = 36 * scale;
+        double contentWidth = Math.Max(0, width - 2 * gutter);
+        double cardWidth = Math.Max(208, (contentWidth - 2 * CardGap) / 3);
+        double cardHeight = cardWidth * 204 / 514;
+        double height = Math.Max(Viewport.ActualHeight, cardHeight + 440 * scale);
+
+        Stage.Height = height;
+        LauncherLayout.Margin = new Thickness(gutter, 0, gutter, bottom);
+        HeroMedia.Height = height - bottom - cardHeight - 36 * scale;
+
+        Header.Height = Math.Max(36, 54 * scale);
+        Header.Margin = new Thickness(0, 18 * scale, 0, 0);
+        Brand.Spacing = 19 * scale;
+        BrandMark.Width = 42 * scale;
+        BrandMark.Height = 40 * scale;
+        BrandName.FontSize = 36 * scale;
+        PreviewAudioButton.Margin = new Thickness(0, 0, Math.Max(0, _captionInset - gutter), 0);
+        PreviewAudioIcon.FontSize = Math.Max(16, 27 * scale);
+        PreviewAudioLabel.FontSize = Math.Max(13, 21 * scale);
+        PreviewAudioLabel.Visibility = width < CompactHeaderWidth ? Visibility.Collapsed : Visibility.Visible;
+
+        GameActionButton.Margin = new Thickness(0, 0, 0, 65 * scale);
+        GameActionButton.Width = Math.Min(contentWidth, 319 * scale);
+        GameActionButton.Height = 81 * scale;
+        GameActionContent.Spacing = 20 * scale;
+        GameActionIcon.FontSize = 32 * scale;
+        GameActionLabel.FontSize = 37 * scale;
+        PreviewMessage.Margin = new Thickness(0, 0, 0, 16 * scale);
+
+        LibraryPanel.RowSpacing = 12 * scale;
+        LibraryHeader.MinHeight = Math.Max(32, 42 * scale);
+        LibraryHeading.FontSize = 32 * scale;
+        Games.Height = cardHeight;
+        Games.Margin = new Thickness(0, 0, -CardGap, 0);
+        if (Games.ItemsPanelRoot is ItemsWrapGrid itemsPanel)
+        {
+            itemsPanel.ItemWidth = cardWidth + CardGap;
+            itemsPanel.ItemHeight = cardHeight;
+        }
+
+        LibraryStatus.Margin = new Thickness(gutter, 0, gutter, bottom);
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -45,12 +221,7 @@ public sealed partial class MainPage : Page
         {
             foreach (var game in await GameLibrary.LoadAsync())
             {
-                _games.Add(game);
-            }
-
-            if (_games.Count > 0)
-            {
-                Games.SelectedIndex = 0;
+                _cards.Add(await LoadGameCardAsync(game));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -59,11 +230,70 @@ public sealed partial class MainPage : Page
         }
         finally
         {
+            if (_cards.Count == 0)
+            {
+                _cards.Add(WithArtwork(new LauncherCard("Night Relay")));
+                _cards.Add(WithArtwork(new LauncherCard("Ember Coast") { ThemeAccent = Color.FromArgb(255, 237, 144, 80) }));
+                _cards.Add(WithArtwork(new LauncherCard("Last Orbit") { ThemeAccent = Color.FromArgb(255, 167, 134, 237) }));
+            }
+
+            Games.SelectedIndex = 0;
             SetEditing(false);
         }
     }
 
-    private async void AddGame_Click(object sender, RoutedEventArgs e)
+    private static async Task<LauncherCard> LoadGameCardAsync(GameEntry game)
+    {
+        var iconTask = Task.Run(() => ExecutableIcon.ReadPixels(game.ExecutablePath));
+        var cover = await ReadSavedArtworkAsync(game.CoverArtworkPath, CoverDecodeWidth);
+        var card = new LauncherCard(game.Name, game);
+        var pixels = await iconTask;
+        if (pixels is null)
+        {
+            return WithArtwork(card, cover);
+        }
+
+        var (accent, lightPlate) = LauncherTheme.ReadIconColors(pixels);
+        if (accent is null)
+        {
+            return WithArtwork(card, cover);
+        }
+
+        var icon = new WriteableBitmap(ExecutableIcon.Size, ExecutableIcon.Size);
+        using (var buffer = icon.PixelBuffer.AsStream())
+        {
+            buffer.Write(pixels);
+        }
+
+        icon.Invalidate();
+        return WithArtwork(card with { GameIcon = icon, ThemeAccent = accent, UseLightIconPlate = lightPlate }, cover);
+    }
+
+    private static LauncherCard WithArtwork(LauncherCard card, ImageSource? customCover = null)
+    {
+        if (customCover is not null)
+        {
+            return card with { CardArtwork = customCover, HeroArtwork = customCover, CardBackdrop = null };
+        }
+
+        var artwork = (card.Game?.DefaultArtworkName ?? card.Name).ToUpperInvariant() switch
+        {
+            "NIGHT RELAY" => "NightRelay",
+            "EMBER COAST" => "EmberCoast",
+            "LAST ORBIT" => "LastOrbit",
+            _ => null
+        };
+        var cardArtwork = artwork is null ? null : new BitmapImage(new Uri($"ms-appx:///Assets/{artwork}Card.png"));
+        var heroArtwork = artwork == "NightRelay"
+            ? new BitmapImage(new Uri("ms-appx:///Assets/NightRelayHero.png"))
+            : cardArtwork;
+        var backdrop = cardArtwork is null ? LauncherTheme.CreateCardBackdrop(card.ThemeAccent) : null;
+        return card with { CardArtwork = cardArtwork, HeroArtwork = heroArtwork, CardBackdrop = backdrop };
+    }
+
+    private async void AddGame_Click(object sender, RoutedEventArgs e) => await AddGameAsync();
+
+    private async Task AddGameAsync()
     {
         SetEditing(true);
         LibraryStatus.IsOpen = false;
@@ -77,41 +307,32 @@ public sealed partial class MainPage : Page
                 return;
             }
 
-            var existingGame = _games.FirstOrDefault(game =>
-                string.Equals(game.ExecutablePath, file.Path, StringComparison.OrdinalIgnoreCase));
-            if (existingGame is not null)
+            var existingCard = _cards.FirstOrDefault(card =>
+                string.Equals(card.Game?.ExecutablePath, file.Path, StringComparison.OrdinalIgnoreCase));
+            if (existingCard is not null)
             {
-                Games.SelectedItem = existingGame;
+                Games.SelectedItem = existingCard;
+                Games.ScrollIntoView(existingCard);
                 return;
             }
 
-            var nameBox = new TextBox
-            {
-                Header = "Game name",
-                Text = Path.GetFileNameWithoutExtension(file.Path)
-            };
-            var dialog = new ContentDialog
-            {
-                Title = "Add game",
-                Content = nameBox,
-                PrimaryButtonText = "Add",
-                CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = XamlRoot,
-                IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(nameBox.Text)
-            };
-            nameBox.TextChanged += (_, _) =>
-                dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(nameBox.Text);
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            var name = await AskGameNameAsync("Add game", Path.GetFileNameWithoutExtension(file.Path), "Add");
+            if (name is null)
             {
                 return;
             }
 
-            var game = new GameEntry(Guid.NewGuid(), nameBox.Text.Trim(), file.Path, null);
+            var game = new GameEntry(Guid.NewGuid(), name, file.Path, null);
             await GameLibrary.SaveAsync(game);
-            _games.Add(game);
-            Games.SelectedItem = game;
-            Games.ScrollIntoView(game);
+            var card = await LoadGameCardAsync(game);
+            if (_cards is [{ Game: null }, ..])
+            {
+                _cards.Clear();
+            }
+
+            _cards.Add(card);
+            Games.SelectedItem = card;
+            Games.ScrollIntoView(card);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
         {
@@ -123,6 +344,172 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void RenameGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (Games.SelectedItem is not LauncherCard { Game: { } game } card)
+        {
+            return;
+        }
+
+        SetEditing(true);
+        LibraryStatus.IsOpen = false;
+        try
+        {
+            var name = await AskGameNameAsync("Rename game", game.Name, "Save");
+            if (name is null || name == game.Name)
+            {
+                return;
+            }
+
+            var renamedGame = game with
+            {
+                Name = name,
+                DefaultArtworkName = game.DefaultArtworkName ?? game.Name
+            };
+            await SaveCardAsync(card, card with { Name = name, Game = renamedGame });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowError("Could not rename the game", ex);
+        }
+        finally
+        {
+            SetEditing(false);
+        }
+    }
+
+    private async Task<string?> AskGameNameAsync(string title, string initialName, string confirmButton)
+    {
+        var nameBox = new TextBox { Header = "Game name", Text = initialName };
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = nameBox,
+            PrimaryButtonText = confirmButton,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+            IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(initialName)
+        };
+        nameBox.Loaded += (_, _) => nameBox.SelectAll();
+        nameBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(nameBox.Text);
+        return await dialog.ShowAsync() == ContentDialogResult.Primary ? nameBox.Text.Trim() : null;
+    }
+
+    private async void ChooseCover_Click(object sender, RoutedEventArgs e) => await ChooseArtworkAsync(isCover: true);
+
+    private async void ChooseHero_Click(object sender, RoutedEventArgs e) => await ChooseArtworkAsync(isCover: false);
+
+    private async Task ChooseArtworkAsync(bool isCover)
+    {
+        if (Games.SelectedItem is not LauncherCard { Game: { } game } card)
+        {
+            return;
+        }
+
+        SetEditing(true);
+        LibraryStatus.IsOpen = false;
+        try
+        {
+            var picker = new FileOpenPicker(_windowId)
+            {
+                SuggestedStartLocation = PickerLocationId.PicturesLibrary
+            };
+            foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".bmp" })
+            {
+                picker.FileTypeFilter.Add(extension);
+            }
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is null)
+            {
+                return;
+            }
+
+            var image = await DecodeArtworkAsync(file.Path, isCover ? CoverDecodeWidth : HeroDecodeWidth);
+            var updatedCard = isCover
+                ? WithArtwork(card with { Game = game with { CoverArtworkPath = file.Path } }, image)
+                : card with { Game = game with { HeroArtworkPath = file.Path } };
+            await SaveCardAsync(card, updatedCard);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException)
+        {
+            ShowError("Could not set the artwork", ex);
+        }
+        finally
+        {
+            SetEditing(false);
+        }
+    }
+
+    private async void ResetArtwork_Click(object sender, RoutedEventArgs e)
+    {
+        if (Games.SelectedItem is not LauncherCard { Game: { } game } card)
+        {
+            return;
+        }
+
+        SetEditing(true);
+        LibraryStatus.IsOpen = false;
+        try
+        {
+            var updatedGame = game with { CoverArtworkPath = null, HeroArtworkPath = null };
+            await SaveCardAsync(card, WithArtwork(card with { Game = updatedGame }));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowError("Could not reset the artwork", ex);
+        }
+        finally
+        {
+            SetEditing(false);
+        }
+    }
+
+    private static async Task<BitmapImage> DecodeArtworkAsync(string path, int maxPixels)
+    {
+        using var file = File.OpenRead(path);
+        using var stream = file.AsRandomAccessStream();
+        var dimensions = await BitmapDecoder.CreateAsync(stream);
+        var image = new BitmapImage();
+        if (dimensions.OrientedPixelWidth >= dimensions.OrientedPixelHeight && dimensions.OrientedPixelWidth > maxPixels)
+        {
+            image.DecodePixelWidth = maxPixels;
+        }
+        else if (dimensions.OrientedPixelHeight > maxPixels)
+        {
+            image.DecodePixelHeight = maxPixels;
+        }
+
+        stream.Seek(0);
+        await image.SetSourceAsync(stream);
+        return image;
+    }
+
+    private static async Task<BitmapImage?> ReadSavedArtworkAsync(string? path, int decodeWidth)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await DecodeArtworkAsync(path, decodeWidth);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private async Task SaveCardAsync(LauncherCard card, LauncherCard updatedCard)
+    {
+        await GameLibrary.SaveAsync(updatedCard.Game!);
+        _cards[_cards.IndexOf(card)] = updatedCard;
+        Games.SelectedItem = updatedCard;
+    }
+
     private async void ChoosePreview_Click(object sender, RoutedEventArgs e) =>
         await ChangePreviewAsync(chooseFile: true);
 
@@ -131,7 +518,7 @@ public sealed partial class MainPage : Page
 
     private async Task ChangePreviewAsync(bool chooseFile)
     {
-        if (Games.SelectedItem is not GameEntry game)
+        if (Games.SelectedItem is not LauncherCard { Game: { } game } card)
         {
             return;
         }
@@ -183,13 +570,11 @@ public sealed partial class MainPage : Page
                 PreviewStartMilliseconds = timing.Value.Start,
                 PreviewEndMilliseconds = timing.Value.End
             };
-            await GameLibrary.SaveAsync(updatedGame);
-            _games[_games.IndexOf(game)] = updatedGame;
-            Games.SelectedItem = updatedGame;
+            await SaveCardAsync(card, card with { Game = updatedGame });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
         {
-            ShowError("Could not save the preview", ex);
+            ShowError("Could not save the trailer", ex);
         }
         finally
         {
@@ -240,7 +625,7 @@ public sealed partial class MainPage : Page
         content.Children.Add(validation);
         var dialog = new ContentDialog
         {
-            Title = "Set preview timing",
+            Title = "Set trailer timing",
             Content = content,
             PrimaryButtonText = "Save",
             CloseButtonText = "Cancel",
@@ -305,16 +690,50 @@ public sealed partial class MainPage : Page
 
     private void Games_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs e)
     {
-        if (e.Item is GameEntry game)
+        if (!e.InRecycleQueue && e.Item is LauncherCard card)
         {
-            AutomationProperties.SetName(e.ItemContainer, game.Name);
+            AutomationProperties.SetName(e.ItemContainer, card.Name);
         }
     }
 
-    private void Games_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void Games_ItemClick(object sender, ItemClickEventArgs e) => Games.SelectedItem = e.ClickedItem;
+
+    private void Games_ContextRequested(UIElement sender, ContextRequestedEventArgs e)
     {
-        var game = Games.SelectedItem as GameEntry;
-        SelectedGameName.Text = game?.Name ?? "Game preview";
+        if (_isEditing)
+        {
+            return;
+        }
+
+        var element = e.OriginalSource as DependencyObject;
+        while (element is not null && element != Games && element is not GridViewItem)
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        if (element is not GridViewItem container || Games.ItemFromContainer(container) is not LauncherCard { Game: not null } card)
+        {
+            return;
+        }
+
+        Games.SelectedItem = card;
+        e.Handled = true;
+        var options = new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        if (e.TryGetPosition(container, out var position))
+        {
+            options.Placement = FlyoutPlacementMode.Auto;
+            options.Position = position;
+        }
+
+        LibraryOptionsMenu.ShowAt(container, options);
+    }
+
+    private async void Games_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var card = Games.SelectedItem as LauncherCard;
+        var game = card?.Game;
+        LauncherTheme.Apply(card?.ThemeAccent);
+        HeroArtwork.Source = card?.HeroArtwork;
         var previewName = Path.GetFileName(game?.PreviewPath);
         if (previewName is not null &&
             game is { PreviewStartMilliseconds: > 0 } or { PreviewEndMilliseconds: not null })
@@ -324,11 +743,24 @@ public sealed partial class MainPage : Page
             previewName = $"{start}–{end}  ·  {previewName}";
         }
 
-        SelectedPreviewName.Text = previewName ?? string.Empty;
-        SelectedPreviewName.Visibility = previewName is null ? Visibility.Collapsed : Visibility.Visible;
-        ChoosePreviewButton.Content = game?.PreviewPath is null ? "Choose preview" : "Replace preview";
+        _previewName = previewName;
+        ToolTipService.SetToolTip(ReplayPreviewButton, _previewName);
+        GameActionLabel.Text = game is null ? "Add game" : "Play";
+        GameActionIcon.Glyph = game is null ? "\uE710" : "\uE768";
+        AutomationProperties.SetName(GameActionButton, game is null ? "Add game" : $"Play {game.Name}");
+        ChoosePreviewButton.Text = game?.PreviewPath is null ? "Choose trailer" : "Replace trailer";
+        ChooseCoverButton.Text = game?.CoverArtworkPath is null ? "Choose cover image" : "Replace cover image";
+        ChooseHeroButton.Text = game?.HeroArtworkPath is null ? "Choose hero image" : "Replace hero image";
         UpdateGameButtons();
-        PlaySelectedPreview(resetAudio: true);
+        UpdatePreviewAudioLabel();
+        PlaySelectedPreview();
+
+        var hero = await ReadSavedArtworkAsync(game?.HeroArtworkPath, HeroDecodeWidth);
+        if (hero is not null && ReferenceEquals(card, Games.SelectedItem))
+        {
+            HeroArtwork.Source = hero;
+            HeroScrim.Visibility = Visibility.Visible;
+        }
     }
 
     private void PreviewView_Initialized(object? sender, InitializedEventArgs e)
@@ -352,31 +784,26 @@ public sealed partial class MainPage : Page
 
     private void ReplayPreview_Click(object sender, RoutedEventArgs e) => PlaySelectedPreview();
 
-    private void PlaySelectedPreview(bool resetAudio = false)
+    private void PlaySelectedPreview()
     {
         StopPreview();
         ReplayPreviewButton.IsEnabled = false;
         PreviewAudioButton.IsEnabled = false;
-        if (resetAudio)
+        if (Games.SelectedItem is not LauncherCard { Game: { } game })
         {
-            PreviewAudioButton.IsChecked = Games.SelectedItem is GameEntry { PreviewPath: not null };
-        }
-
-        if (Games.SelectedItem is not GameEntry game)
-        {
-            ShowPreviewMessage("Add a game to get started.");
+            ShowPreviewMessage(null);
             return;
         }
 
         if (game.PreviewPath is null)
         {
-            ShowPreviewMessage("Choose a video from your device for this game.");
+            ShowPreviewMessage(null);
             return;
         }
 
         if (!File.Exists(game.PreviewPath))
         {
-            ShowPreviewMessage("The preview file is missing. Choose a replacement to play a video.");
+            ShowPreviewMessage("The trailer file is missing. Select Replace trailer in Library options.");
             return;
         }
 
@@ -393,42 +820,30 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        ShowPreviewMessage("Loading preview…");
+        ShowPreviewMessage("Loading trailer…");
+        PreviewAudioButton.IsEnabled = true;
         try
         {
             var player = new MediaPlayer(_vlc)
             {
-                EnableHardwareDecoding = true,
-                Mute = PreviewAudioButton.IsChecked != true
+                EnableHardwareDecoding = true
             };
             _player = player;
             player.Playing += (_, _) => UpdatePreview(player, () =>
             {
-                PreviewOverlay.Visibility = Visibility.Collapsed;
-                PreviewAudioButton.IsEnabled = true;
+                HeroPoster.Visibility = Visibility.Collapsed;
+                HeroScrim.Visibility = Visibility.Visible;
+                PreviewMessage.Visibility = Visibility.Collapsed;
             });
             player.EndReached += (_, _) => UpdatePreview(player, () =>
             {
-                // Setting the media again starts a fresh input on the same player.
-                using var currentMedia = player.Media;
-                if (currentMedia is null || !player.Play(currentMedia))
+                if (!TryPlayPreviewSegment(player, game, game.PreviewPath))
                 {
                     ShowPreviewPlaybackError();
                 }
             });
             player.EncounteredError += (_, _) => UpdatePreview(player, ShowPreviewPlaybackError);
-            using var media = new Media(_vlc, game.PreviewPath, FromType.FromPath);
-            if (game.PreviewStartMilliseconds > 0)
-            {
-                media.AddOption(FormattableString.Invariant($":start-time={game.PreviewStartMilliseconds / 1000m}"));
-            }
-
-            if (game.PreviewEndMilliseconds is long endTime)
-            {
-                media.AddOption(FormattableString.Invariant($":stop-time={endTime / 1000m}"));
-            }
-
-            if (!player.Play(media))
+            if (!TryPlayPreviewSegment(player, game, game.PreviewPath))
             {
                 ShowPreviewPlaybackError();
                 return;
@@ -442,11 +857,50 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private bool TryPlayPreviewSegment(MediaPlayer player, GameEntry game, string path, long? position = null)
+    {
+        if (_vlc is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var media = new Media(_vlc, path, FromType.FromPath);
+            if (PreviewAudioButton.IsChecked != true)
+            {
+                // Some audio outputs ignore mute until playback starts.
+                media.AddOption(":no-audio");
+            }
+
+            long start = game.PreviewStartMilliseconds;
+            if (position is long time && time > start && time < (game.PreviewEndMilliseconds ?? long.MaxValue))
+            {
+                start = time;
+            }
+
+            if (start > 0)
+            {
+                media.AddOption(FormattableString.Invariant($":start-time={start / 1000m}"));
+            }
+
+            if (game.PreviewEndMilliseconds is long end)
+            {
+                media.AddOption(FormattableString.Invariant($":stop-time={end / 1000m}"));
+            }
+
+            return player.Play(media);
+        }
+        catch (VLCException)
+        {
+            return false;
+        }
+    }
+
     private void ShowPreviewPlaybackError()
     {
         StopPreview();
-        PreviewAudioButton.IsEnabled = false;
-        ShowPreviewMessage("This video could not be played. Choose another preview.");
+        ShowPreviewMessage("This video could not be played. Select Replace trailer in Library options.");
     }
 
     private void UpdatePreview(MediaPlayer player, Action update)
@@ -462,16 +916,40 @@ public sealed partial class MainPage : Page
 
     private void PreviewAudio_Changed(object sender, RoutedEventArgs e)
     {
-        if (_player is not null)
+        UpdatePreviewAudioLabel();
+        if (_player is { } player && Games.SelectedItem is LauncherCard { Game: { PreviewPath: { } path } game })
         {
-            _player.Mute = PreviewAudioButton.IsChecked != true;
+            if (!TryPlayPreviewSegment(player, game, path, player.Time))
+            {
+                ShowPreviewPlaybackError();
+            }
+        }
+        else if (PreviewAudioButton.IsEnabled)
+        {
+            PlaySelectedPreview();
         }
     }
 
-    private void PlayGame_Click(object sender, RoutedEventArgs e)
+    private void UpdatePreviewAudioLabel()
     {
-        if (Games.SelectedItem is not GameEntry game)
+        bool audioOn = PreviewAudioButton.IsChecked == true;
+        var label = audioOn ? "Trailer audio on" : "Trailer audio off";
+        PreviewAudioLabel.Text = label;
+        PreviewAudioIcon.Glyph = audioOn ? "\uE767" : "\uE74F";
+        AutomationProperties.SetName(PreviewAudioButton, label);
+        ToolTipService.SetToolTip(PreviewAudioButton, _previewName is null ? label : $"{label}\n{_previewName}");
+    }
+
+    private async void GameAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (Games.SelectedItem is not LauncherCard card)
         {
+            return;
+        }
+
+        if (card.Game is not GameEntry game)
+        {
+            await AddGameAsync();
             return;
         }
 
@@ -496,7 +974,7 @@ public sealed partial class MainPage : Page
             {
                 StopPreview();
                 PreviewAudioButton.IsEnabled = false;
-                ShowPreviewMessage("Select Replay to watch the preview again.");
+                ShowPreviewMessage("Select Replay trailer in Library options to watch it again.");
             }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
@@ -528,10 +1006,15 @@ public sealed partial class MainPage : Page
         player.Dispose();
     }
 
-    private void ShowPreviewMessage(string message)
+    private void ShowPreviewMessage(string? message)
     {
-        PreviewMessage.Text = message;
-        PreviewOverlay.Visibility = Visibility.Visible;
+        var card = Games.SelectedItem as LauncherCard;
+        HeroPoster.Visibility = Visibility.Visible;
+        bool usesShadedPoster = card is { HeroArtwork: { } poster } &&
+            !ReferenceEquals(poster, card.CardArtwork) && ReferenceEquals(poster, HeroArtwork.Source);
+        HeroScrim.Visibility = usesShadedPoster ? Visibility.Collapsed : Visibility.Visible;
+        PreviewMessage.Text = message ?? string.Empty;
+        PreviewMessage.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void SetEditing(bool isEditing)
@@ -544,10 +1027,13 @@ public sealed partial class MainPage : Page
 
     private void UpdateGameButtons()
     {
-        bool canAct = !_isEditing && Games.SelectedItem is GameEntry;
-        ChoosePreviewButton.IsEnabled = canAct;
-        EditPreviewTimingButton.IsEnabled = !_isEditing && Games.SelectedItem is GameEntry { PreviewPath: not null };
-        PlayGameButton.IsEnabled = canAct;
+        var card = Games.SelectedItem as LauncherCard;
+        var game = card?.Game;
+        LibraryOptionsButton.IsEnabled = !_isEditing && game is not null;
+        LibraryOptionsButton.Visibility = game is null ? Visibility.Collapsed : Visibility.Visible;
+        EditPreviewTimingButton.IsEnabled = !_isEditing && game?.PreviewPath is not null;
+        ResetArtworkButton.IsEnabled = !_isEditing && game is { CoverArtworkPath: not null } or { HeroArtworkPath: not null };
+        GameActionButton.IsEnabled = !_isEditing && card is not null;
     }
 
     private void ShowError(string title, Exception exception)

@@ -11,36 +11,70 @@
             </ResourceDictionary.MergedDictionaries>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="LauncherCanvasBrush" Color="#0F141D" />
-                    <SolidColorBrush x:Key="LauncherPanelBrush" Color="#171F2B" />
-                    <SolidColorBrush x:Key="LauncherBorderBrush" Color="#2C394B" />
-                    <SolidColorBrush x:Key="LauncherIconBackgroundBrush" Color="#203143" />
-                    <SolidColorBrush x:Key="LauncherIconForegroundBrush" Color="#BFD1E7" />
-                    <SolidColorBrush x:Key="LauncherVideoBrush" Color="#090D14" />
-                    <LinearGradientBrush x:Key="LauncherPreviewPlaceholderBrush" StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#1D293B" Offset="0" />
-                        <GradientStop Color="#101723" Offset="0.65" />
-                        <GradientStop Color="#0D131E" Offset="1" />
+                    <SolidColorBrush x:Key="LauncherCanvasBrush" Color="#101719" />
+                    <SolidColorBrush x:Key="LauncherTextBrush" Color="#F4F3ED" />
+                    <SolidColorBrush x:Key="LauncherAccentBrush" Color="#7CF5DB" />
+                    <SolidColorBrush x:Key="LauncherPlayBrush" Color="#60E4C1" />
+                    <SolidColorBrush x:Key="LauncherPlayHoverBrush" Color="#7CF5DB" />
+                    <SolidColorBrush x:Key="LauncherPlayPressedBrush" Color="#4DCEAD" />
+                    <SolidColorBrush x:Key="LauncherPlayTextBrush" Color="#081512" />
+                    <SolidColorBrush x:Key="LauncherToggleHoverTextBrush" Color="#081512" />
+                    <SolidColorBrush x:Key="LauncherIconPlateBrush" Color="#D9101719" />
+                    <SolidColorBrush x:Key="LauncherLightIconPlateBrush" Color="#D3DEE4" />
+                    <LinearGradientBrush x:Key="LauncherHeroBrush" StartPoint="0,0.8" EndPoint="1,0.15">
+                        <GradientStop Color="#101719" Offset="0" />
+                        <GradientStop Color="#183034" Offset="1" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LauncherHeroScrimBrush" StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#DE101719" Offset="0" />
+                        <GradientStop Color="#80101719" Offset="0.36" />
+                        <GradientStop Color="#00101719" Offset="0.78" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LauncherHeroFadeBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#00101719" Offset="0.73" />
+                        <GradientStop Color="#49101719" Offset="0.86" />
+                        <GradientStop Color="#101719" Offset="1" />
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="LauncherCardBrush" Color="#0F161C" />
+                    <SolidColorBrush x:Key="LauncherCardEdgeBrush" Color="#32F4F3ED" />
+                    <SolidColorBrush x:Key="LauncherCardHoverBrush" Color="#8CF4F3ED" />
+                    <x:Double x:Key="LauncherCardBackdropOpacity">1</x:Double>
+                    <LinearGradientBrush x:Key="LauncherCardLabelBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#000F161C" Offset="0.32" />
+                        <GradientStop Color="#3C0F161C" Offset="0.58" />
+                        <GradientStop Color="#A80F161C" Offset="0.82" />
+                        <GradientStop Color="#EA0F161C" Offset="1" />
                     </LinearGradientBrush>
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="LauncherCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="LauncherPanelBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="LauncherBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="LauncherIconBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="LauncherIconForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="LauncherVideoBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="LauncherPreviewPlaceholderBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LauncherAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="LauncherPlayBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="LauncherPlayHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="LauncherPlayPressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="LauncherPlayTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="LauncherToggleHoverTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="LauncherIconPlateBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherLightIconPlateBrush" Color="#D3DEE4" />
+                    <SolidColorBrush x:Key="LauncherHeroBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherHeroScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherHeroFadeBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherCardBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherCardEdgeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LauncherCardHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <x:Double x:Key="LauncherCardBackdropOpacity">0</x:Double>
+                    <SolidColorBrush x:Key="LauncherCardLabelBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
-            <Color x:Key="SystemAccentColor">#38A179</Color>
-            <Color x:Key="SystemAccentColorLight1">#65C99F</Color>
-            <Color x:Key="SystemAccentColorLight2">#91EDC2</Color>
-            <Color x:Key="SystemAccentColorLight3">#B9F8D9</Color>
-            <Color x:Key="SystemAccentColorDark1">#247D5B</Color>
-            <Color x:Key="SystemAccentColorDark2">#185E43</Color>
-            <Color x:Key="SystemAccentColorDark3">#10432F</Color>
+            <Color x:Key="SystemAccentColor">#60E4C1</Color>
+            <Color x:Key="SystemAccentColorLight1">#7CF5DB</Color>
+            <Color x:Key="SystemAccentColorLight2">#A5FAE7</Color>
+            <Color x:Key="SystemAccentColorLight3">#C6FCEF</Color>
+            <Color x:Key="SystemAccentColorDark1">#40BFA0</Color>
+            <Color x:Key="SystemAccentColorDark2">#2A9179</Color>
+            <Color x:Key="SystemAccentColorDark3">#1B6456</Color>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

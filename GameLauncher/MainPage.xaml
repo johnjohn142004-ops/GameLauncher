@@ -7,293 +7,367 @@
     xmlns:vlc="using:LibVLCSharp.Platforms.Windows">
 
     <Page.Resources>
-        <Style x:Key="LauncherButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="MinHeight" Value="34" />
-            <Setter Property="Padding" Value="12,6" />
+        <Style x:Key="LauncherPlayButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
         </Style>
-        <Style x:Key="LaunchGameButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="MinHeight" Value="40" />
-            <Setter Property="Padding" Value="16,8" />
+        <Style x:Key="LibraryArrowStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="CornerRadius" Value="18" />
+            <Setter Property="Background" Value="{ThemeResource LauncherCanvasBrush}" />
+            <Setter Property="Foreground" Value="{ThemeResource LauncherTextBrush}" />
+        </Style>
+        <Style x:Key="GameCardTitleStyle" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="32" />
             <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{ThemeResource LauncherTextBrush}" />
+            <Setter Property="MaxLines" Value="2" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
+        <DataTemplate x:Key="GameIconTile" x:DataType="local:LauncherCard">
+            <Viewbox>
+                <Border
+                    Width="112"
+                    Height="112"
+                    Background="{ThemeResource LauncherIconPlateBrush}"
+                    BorderBrush="{ThemeResource LauncherCardEdgeBrush}"
+                    BorderThickness="1.5"
+                    CornerRadius="26">
+                    <Grid>
+                        <Border
+                            Background="{ThemeResource LauncherLightIconPlateBrush}"
+                            CornerRadius="24"
+                            Visibility="{x:Bind UseLightIconPlate}" />
+                        <Image Width="76" Height="76" Source="{x:Bind GameIcon}" Stretch="Uniform" />
+                        <FontIcon
+                            FontSize="47"
+                            Foreground="{ThemeResource LauncherTextBrush}"
+                            Glyph="&#xE7FC;"
+                            Visibility="{x:Bind ShowGameIconPlaceholder}" />
+                    </Grid>
+                </Border>
+            </Viewbox>
+        </DataTemplate>
     </Page.Resources>
 
-    <Grid x:Name="LauncherLayout" Padding="24" ColumnSpacing="20">
-        <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup x:Name="WorkspaceLayoutStates">
-                <VisualState x:Name="WideWorkspace">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="800" />
-                    </VisualState.StateTriggers>
-                </VisualState>
-                <VisualState x:Name="NarrowWorkspace">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="0" />
-                    </VisualState.StateTriggers>
-                    <VisualState.Setters>
-                        <Setter Target="LauncherLayout.Padding" Value="14" />
-                        <Setter Target="LauncherLayout.ColumnSpacing" Value="0" />
-                        <Setter Target="LibraryColumn.Width" Value="0" />
-                        <Setter Target="WorkspaceRow.Height" Value="160" />
-                        <Setter Target="NarrowPreviewRow.Height" Value="*" />
-                        <Setter Target="LibraryPanel.(Grid.Column)" Value="1" />
-                        <Setter Target="PreviewPane.(Grid.Row)" Value="1" />
-                        <Setter Target="PreviewPane.Margin" Value="0,12,0,0" />
-                    </VisualState.Setters>
-                </VisualState>
-            </VisualStateGroup>
-            <VisualStateGroup x:Name="PreviewControlsStates">
-                <VisualState x:Name="SingleRowControls">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="520" />
-                    </VisualState.StateTriggers>
-                </VisualState>
-                <VisualState x:Name="StackedControls">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="0" />
-                    </VisualState.StateTriggers>
-                    <VisualState.Setters>
-                        <Setter Target="PreviewControls.RowSpacing" Value="8" />
-                        <Setter Target="PlaybackActions.(Grid.Row)" Value="1" />
-                        <Setter Target="PlaybackActions.(Grid.Column)" Value="0" />
-                        <Setter Target="SelectedGameName.FontSize" Value="24" />
-                    </VisualState.Setters>
-                </VisualState>
-            </VisualStateGroup>
-        </VisualStateManager.VisualStateGroups>
+    <ScrollViewer
+        x:Name="Viewport"
+        Background="{ThemeResource LauncherCanvasBrush}"
+        HorizontalContentAlignment="Stretch"
+        HorizontalScrollMode="Disabled"
+        HorizontalScrollBarVisibility="Disabled"
+        SizeChanged="Viewport_SizeChanged"
+        VerticalScrollBarVisibility="Auto">
+        <Grid x:Name="Stage">
+            <Grid x:Name="HeroMedia" Background="{ThemeResource LauncherHeroBrush}" IsHitTestVisible="False" VerticalAlignment="Top">
+                <vlc:VideoView x:Name="PreviewView" x:Load="False" Initialized="PreviewView_Initialized">
+                    <vlc:VideoView.Template>
+                        <ControlTemplate TargetType="vlc:VideoView">
+                            <SwapChainPanel x:Name="SwapChainPanel" />
+                        </ControlTemplate>
+                    </vlc:VideoView.Template>
+                </vlc:VideoView>
+                <Grid x:Name="HeroPoster" Background="{ThemeResource LauncherHeroBrush}">
+                    <Image x:Name="HeroArtwork" Stretch="UniformToFill" />
+                </Grid>
+                <Border x:Name="HeroScrim" Background="{ThemeResource LauncherHeroScrimBrush}" />
+                <Border Background="{ThemeResource LauncherHeroFadeBrush}" />
+            </Grid>
 
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="LibraryColumn" Width="248" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-        <Grid.RowDefinitions>
-            <RowDefinition x:Name="WorkspaceRow" Height="*" />
-            <RowDefinition x:Name="NarrowPreviewRow" Height="0" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-
-        <Border
-            x:Name="LibraryPanel"
-            Background="{ThemeResource LauncherPanelBrush}"
-            BorderBrush="{ThemeResource LauncherBorderBrush}"
-            BorderThickness="1"
-            CornerRadius="16">
-            <Grid RowSpacing="10" Padding="10,12,10,10">
+            <Grid x:Name="LauncherLayout">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Grid Margin="6,0,2,0" ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock
+
+                <Grid x:Name="Header">
+                    <StackPanel x:Name="Brand" VerticalAlignment="Center" Orientation="Horizontal">
+                        <Viewbox x:Name="BrandMark">
+                            <Grid Width="42" Height="40">
+                                <Path
+                                    Data="M 2,14 L 2,3 L 14,3 M 28,3 L 40,3 L 40,14 M 40,26 L 40,37 L 28,37 M 14,37 L 2,37 L 2,26"
+                                    Stroke="{ThemeResource LauncherAccentBrush}"
+                                    StrokeThickness="4" />
+                                <Rectangle
+                                    Width="15"
+                                    Height="15"
+                                    Fill="{ThemeResource LauncherAccentBrush}"
+                                    Opacity="0.24" />
+                            </Grid>
+                        </Viewbox>
+                        <TextBlock
+                            x:Name="BrandName"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource LauncherTextBrush}"
+                            FontWeight="SemiBold"
+                            Text="Huntframe" />
+                    </StackPanel>
+
+                    <ToggleButton
+                        x:Name="PreviewAudioButton"
+                        HorizontalAlignment="Right"
                         VerticalAlignment="Center"
-                        AutomationProperties.HeadingLevel="Level1"
-                        FontSize="19"
-                        FontWeight="SemiBold"
-                        Text="Library" />
+                        AutomationProperties.Name="Trailer audio off"
+                        Checked="PreviewAudio_Changed"
+                        CornerRadius="8"
+                        IsEnabled="False"
+                        Padding="8,5"
+                        ToolTipService.ToolTip="Trailer audio off"
+                        Unchecked="PreviewAudio_Changed">
+                        <ToggleButton.Resources>
+                            <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent" />
+                            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="Transparent" />
+                            <SolidColorBrush x:Key="ToggleButtonBackgroundDisabled" Color="Transparent" />
+                            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedDisabled" Color="Transparent" />
+                            <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent" />
+                            <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="Transparent" />
+                            <SolidColorBrush x:Key="ToggleButtonBorderBrushDisabled" Color="Transparent" />
+                            <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedDisabled" Color="Transparent" />
+                            <StaticResource x:Key="ToggleButtonBackgroundCheckedPointerOver" ResourceKey="LauncherPlayHoverBrush" />
+                            <StaticResource x:Key="ToggleButtonBackgroundCheckedPressed" ResourceKey="LauncherPlayPressedBrush" />
+                            <StaticResource x:Key="ToggleButtonForegroundChecked" ResourceKey="LauncherTextBrush" />
+                            <StaticResource x:Key="ToggleButtonForegroundCheckedPointerOver" ResourceKey="LauncherToggleHoverTextBrush" />
+                            <StaticResource x:Key="ToggleButtonForegroundCheckedPressed" ResourceKey="LauncherToggleHoverTextBrush" />
+                        </ToggleButton.Resources>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon x:Name="PreviewAudioIcon" Glyph="&#xE74F;" />
+                            <TextBlock x:Name="PreviewAudioLabel" VerticalAlignment="Center" Text="Trailer audio off" />
+                        </StackPanel>
+                    </ToggleButton>
+                </Grid>
+
+                <Grid Grid.Row="1">
                     <Button
-                        x:Name="AddGameButton"
-                        Grid.Column="1"
+                        x:Name="GameActionButton"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom"
                         AutomationProperties.Name="Add game"
-                        Click="AddGame_Click"
-                        Style="{StaticResource LauncherButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon FontSize="12" Glyph="&#xE710;" />
-                            <TextBlock Text="Add game" />
+                        Click="GameAction_Click"
+                        IsEnabled="False"
+                        Style="{StaticResource LauncherPlayButtonStyle}">
+                        <Button.Resources>
+                            <StaticResource x:Key="AccentButtonBackground" ResourceKey="LauncherPlayBrush" />
+                            <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="LauncherPlayHoverBrush" />
+                            <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="LauncherPlayPressedBrush" />
+                            <StaticResource x:Key="AccentButtonForeground" ResourceKey="LauncherPlayTextBrush" />
+                            <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="LauncherPlayTextBrush" />
+                            <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="LauncherPlayTextBrush" />
+                        </Button.Resources>
+                        <StackPanel x:Name="GameActionContent" Orientation="Horizontal">
+                            <FontIcon x:Name="GameActionIcon" Glyph="&#xE710;" />
+                            <TextBlock x:Name="GameActionLabel" VerticalAlignment="Center" FontWeight="Bold" Text="Add game" />
                         </StackPanel>
                     </Button>
-                </Grid>
 
-                <ListView
-                    x:Name="Games"
-                    Grid.Row="1"
-                    AutomationProperties.Name="Games"
-                    ContainerContentChanging="Games_ContainerContentChanging"
-                    SelectionMode="Single"
-                    SelectionChanged="Games_SelectionChanged"
-                    SingleSelectionFollowsFocus="True">
-                    <ListView.ItemContainerStyle>
-                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <Setter Property="Margin" Value="0,1" />
-                            <Setter Property="Padding" Value="12,5,8,5" />
-                            <Setter Property="MinHeight" Value="50" />
-                        </Style>
-                    </ListView.ItemContainerStyle>
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="local:GameEntry">
-                            <Grid ColumnSpacing="10" ToolTipService.ToolTip="{x:Bind Name}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Border
-                                    Width="34"
-                                    Height="34"
-                                    Background="{ThemeResource LauncherIconBackgroundBrush}"
-                                    CornerRadius="8">
-                                    <FontIcon
-                                        Foreground="{ThemeResource LauncherIconForegroundBrush}"
-                                        FontSize="16"
-                                        Glyph="&#xE7FC;" />
-                                </Border>
-                                <TextBlock
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    FontWeight="SemiBold"
-                                    Text="{x:Bind Name}"
-                                    TextTrimming="CharacterEllipsis" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-            </Grid>
-        </Border>
-
-        <Grid x:Name="PreviewPane" Grid.Column="1" RowSpacing="12">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center" Spacing="3">
                     <TextBlock
-                        x:Name="SelectedGameName"
-                        AutomationProperties.HeadingLevel="Level1"
-                        FontSize="32"
-                        FontWeight="SemiBold"
-                        Text="Game preview"
-                        TextTrimming="CharacterEllipsis" />
-                    <TextBlock
-                        x:Name="SelectedPreviewName"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        x:Name="PreviewMessage"
+                        VerticalAlignment="Bottom"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource LauncherTextBrush}"
                         TextTrimming="CharacterEllipsis"
                         Visibility="Collapsed" />
-                </StackPanel>
-
-                <Button
-                    x:Name="PlayGameButton"
-                    Grid.Column="1"
-                    VerticalAlignment="Center"
-                    AutomationProperties.Name="Play game"
-                    Click="PlayGame_Click"
-                    IsEnabled="False"
-                    Style="{StaticResource LaunchGameButtonStyle}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontSize="14" Glyph="&#xE768;" />
-                        <TextBlock Text="Play game" />
-                    </StackPanel>
-                </Button>
-            </Grid>
-
-            <Border
-                Grid.Row="1"
-                Background="{ThemeResource LauncherVideoBrush}"
-                BorderBrush="{ThemeResource LauncherBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="16">
-                <Grid>
-                    <vlc:VideoView x:Name="PreviewView" x:Load="False" Initialized="PreviewView_Initialized">
-                        <vlc:VideoView.Template>
-                            <ControlTemplate TargetType="vlc:VideoView">
-                                <SwapChainPanel x:Name="SwapChainPanel" />
-                            </ControlTemplate>
-                        </vlc:VideoView.Template>
-                    </vlc:VideoView>
-                    <Grid x:Name="PreviewOverlay" Background="{ThemeResource LauncherPreviewPlaceholderBrush}">
-                        <StackPanel
-                            MaxWidth="360"
-                            Margin="12"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Spacing="12">
-                            <Border
-                                Width="58"
-                                Height="58"
-                                HorizontalAlignment="Center"
-                                Background="{ThemeResource LauncherIconBackgroundBrush}"
-                                BorderBrush="{ThemeResource LauncherBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="14">
-                                <FontIcon
-                                    Foreground="{ThemeResource LauncherIconForegroundBrush}"
-                                    FontSize="24"
-                                    Glyph="&#xE8B2;" />
-                            </Border>
-                            <TextBlock
-                                x:Name="PreviewMessage"
-                                AutomationProperties.LiveSetting="Polite"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="Add a game to get started."
-                                TextAlignment="Center"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Grid>
                 </Grid>
-            </Border>
 
-            <Border
-                Grid.Row="2"
-                Padding="10"
-                Background="{ThemeResource LauncherPanelBrush}"
-                BorderBrush="{ThemeResource LauncherBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="12">
-                <Grid x:Name="PreviewControls" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                <Grid x:Name="LibraryPanel" Grid.Row="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Button
-                            x:Name="ChoosePreviewButton"
-                            Click="ChoosePreview_Click"
-                            Content="Choose preview"
-                            IsEnabled="False"
-                            Style="{StaticResource LauncherButtonStyle}" />
-                        <Button
-                            x:Name="EditPreviewTimingButton"
-                            Click="EditPreviewTiming_Click"
-                            Content="Edit timing"
-                            IsEnabled="False"
-                            Style="{StaticResource LauncherButtonStyle}" />
-                    </StackPanel>
-                    <StackPanel x:Name="PlaybackActions" Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                        <Button
-                            x:Name="ReplayPreviewButton"
-                            Click="ReplayPreview_Click"
-                            Content="Replay"
-                            IsEnabled="False"
-                            Style="{StaticResource LauncherButtonStyle}" />
-                        <ToggleButton
-                            x:Name="PreviewAudioButton"
-                            Checked="PreviewAudio_Changed"
-                            Content="Preview audio"
-                            CornerRadius="8"
-                            IsEnabled="False"
-                            MinHeight="34"
-                            Padding="12,6"
-                            Unchecked="PreviewAudio_Changed" />
-                    </StackPanel>
-                </Grid>
-            </Border>
-        </Grid>
+                    <Grid x:Name="LibraryHeader">
+                        <TextBlock
+                            x:Name="LibraryHeading"
+                            VerticalAlignment="Center"
+                            AutomationProperties.HeadingLevel="Level1"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource LauncherTextBrush}"
+                            Text="Library" />
+                        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="4">
+                            <Button
+                                x:Name="AddGameButton"
+                                AutomationProperties.Name="Add game"
+                                Click="AddGame_Click"
+                                IsEnabled="False"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                ToolTipService.ToolTip="Add a game to the library">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="14" Glyph="&#xE710;" />
+                                    <TextBlock VerticalAlignment="Center" Text="Add game" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                x:Name="LibraryOptionsButton"
+                                AutomationProperties.Name="Library options"
+                                IsEnabled="False"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                ToolTipService.ToolTip="Library options"
+                                Visibility="Collapsed">
+                                <FontIcon FontSize="18" Glyph="&#xE712;" />
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="LibraryOptionsMenu" Placement="TopEdgeAlignedRight">
+                                        <MenuFlyoutItem Click="RenameGame_Click" Text="Rename game" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem x:Name="ChoosePreviewButton" Click="ChoosePreview_Click" Text="Choose trailer" />
+                                        <MenuFlyoutItem x:Name="EditPreviewTimingButton" Click="EditPreviewTiming_Click" IsEnabled="False" Text="Edit trailer timing" />
+                                        <MenuFlyoutItem x:Name="ReplayPreviewButton" Click="ReplayPreview_Click" IsEnabled="False" Text="Replay trailer" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem x:Name="ChooseCoverButton" Click="ChooseCover_Click" Text="Choose cover image" />
+                                        <MenuFlyoutItem x:Name="ChooseHeroButton" Click="ChooseHero_Click" Text="Choose hero image" />
+                                        <MenuFlyoutItem x:Name="ResetArtworkButton" Click="ResetArtwork_Click" IsEnabled="False" Text="Use default artwork" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
 
-        <InfoBar x:Name="LibraryStatus" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,12,0,0" Severity="Error" />
-    </Grid>
+                    <GridView
+                        x:Name="Games"
+                        Grid.Row="1"
+                        AutomationProperties.Name="Games"
+                        ContainerContentChanging="Games_ContainerContentChanging"
+                        ContextRequested="Games_ContextRequested"
+                        IsEnabled="False"
+                        IsItemClickEnabled="True"
+                        ItemClick="Games_ItemClick"
+                        Loaded="Games_Loaded"
+                        Padding="0"
+                        ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                        ScrollViewer.HorizontalScrollMode="Enabled"
+                        ScrollViewer.IsHorizontalRailEnabled="True"
+                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                        ScrollViewer.VerticalScrollMode="Disabled"
+                        SelectionChanged="Games_SelectionChanged"
+                        SelectionMode="Single"
+                        SingleSelectionFollowsFocus="False"
+                        Unloaded="Games_Unloaded">
+                        <GridView.Resources>
+                            <x:Boolean x:Key="GridViewItemSelectionCheckMarkVisualEnabled">False</x:Boolean>
+                            <CornerRadius x:Key="GridViewItemCornerRadius">13</CornerRadius>
+                            <Thickness x:Key="GridViewItemSelectedBorderThickness">3</Thickness>
+                            <StaticResource x:Key="GridViewItemPointerOverBorderBrush" ResourceKey="LauncherCardHoverBrush" />
+                            <StaticResource x:Key="GridViewItemSelectedBorderBrush" ResourceKey="LauncherAccentBrush" />
+                            <StaticResource x:Key="GridViewItemSelectedPressedBorderBrush" ResourceKey="LauncherAccentBrush" />
+                            <StaticResource x:Key="GridViewItemSelectedPointerOverBorderBrush" ResourceKey="LauncherAccentBrush" />
+                            <SolidColorBrush x:Key="GridViewItemSelectedInnerBorderBrush" Color="Transparent" />
+                        </GridView.Resources>
+                        <GridView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="1" />
+                            </ItemsPanelTemplate>
+                        </GridView.ItemsPanel>
+                        <GridView.ItemContainerStyle>
+                            <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                                <Setter Property="FocusVisualMargin" Value="7" />
+                                <Setter Property="FocusVisualPrimaryBrush" Value="{ThemeResource LauncherTextBrush}" />
+                                <Setter Property="FocusVisualSecondaryBrush" Value="{ThemeResource LauncherCanvasBrush}" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                                <Setter Property="Margin" Value="0,0,16,0" />
+                                <Setter Property="MinWidth" Value="0" />
+                                <Setter Property="MinHeight" Value="0" />
+                                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                            </Style>
+                        </GridView.ItemContainerStyle>
+                        <GridView.ItemTemplate>
+                            <DataTemplate x:DataType="local:LauncherCard">
+                                <Grid Background="{ThemeResource LauncherCardBrush}" CornerRadius="13" ToolTipService.ToolTip="{x:Bind Name}">
+                                    <Border
+                                        Background="{x:Bind CardBackdrop}"
+                                        CornerRadius="13"
+                                        Opacity="{ThemeResource LauncherCardBackdropOpacity}"
+                                        Visibility="{x:Bind ShowsIconArtwork}" />
+                                    <Border CornerRadius="13" Visibility="{x:Bind HasCardArtwork}">
+                                        <Border.Background>
+                                            <ImageBrush ImageSource="{x:Bind CardArtwork}" Stretch="UniformToFill" />
+                                        </Border.Background>
+                                    </Border>
+                                    <Border Background="{ThemeResource LauncherCardLabelBrush}" CornerRadius="13" Visibility="{x:Bind HasCardArtwork}" />
+                                    <Viewbox Stretch="Fill">
+                                        <Grid Width="514" Height="204">
+                                            <Grid Margin="25,0,25,19" VerticalAlignment="Bottom" Visibility="{x:Bind HasCardArtwork}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <ContentPresenter
+                                                    Width="53"
+                                                    Height="53"
+                                                    Margin="0,0,13,0"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    VerticalAlignment="Center"
+                                                    VerticalContentAlignment="Stretch"
+                                                    Content="{x:Bind}"
+                                                    ContentTemplate="{StaticResource GameIconTile}"
+                                                    IsHitTestVisible="False"
+                                                    Visibility="{x:Bind HasGame}" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource GameCardTitleStyle}"
+                                                    Text="{x:Bind Name}" />
+                                            </Grid>
+                                            <Grid Visibility="{x:Bind ShowsIconArtwork}">
+                                                <TextBlock
+                                                    Margin="25,0,171,0"
+                                                    Style="{StaticResource GameCardTitleStyle}"
+                                                    Text="{x:Bind Name}" />
+                                                <ContentPresenter
+                                                    Width="112"
+                                                    Height="112"
+                                                    Margin="0,0,32,0"
+                                                    HorizontalAlignment="Right"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    VerticalAlignment="Center"
+                                                    VerticalContentAlignment="Stretch"
+                                                    Content="{x:Bind}"
+                                                    ContentTemplate="{StaticResource GameIconTile}"
+                                                    IsHitTestVisible="False" />
+                                            </Grid>
+                                        </Grid>
+                                    </Viewbox>
+                                    <Border
+                                        BorderBrush="{ThemeResource LauncherCardEdgeBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="13"
+                                        IsHitTestVisible="False" />
+                                </Grid>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+                    </GridView>
+
+                    <Button
+                        x:Name="PreviousGamesButton"
+                        Grid.Row="1"
+                        Margin="8,0,0,0"
+                        HorizontalAlignment="Left"
+                        AutomationProperties.Name="Previous games"
+                        Click="PreviousGames_Click"
+                        Style="{StaticResource LibraryArrowStyle}"
+                        ToolTipService.ToolTip="Previous games"
+                        Visibility="Collapsed">
+                        <FontIcon FontSize="14" Glyph="&#xE76B;" />
+                    </Button>
+                    <Button
+                        x:Name="NextGamesButton"
+                        Grid.Row="1"
+                        Margin="0,0,8,0"
+                        HorizontalAlignment="Right"
+                        AutomationProperties.Name="More games"
+                        Click="NextGames_Click"
+                        Style="{StaticResource LibraryArrowStyle}"
+                        ToolTipService.ToolTip="More games"
+                        Visibility="Collapsed">
+                        <FontIcon FontSize="14" Glyph="&#xE76C;" />
+                    </Button>
+                </Grid>
+            </Grid>
+
+            <InfoBar x:Name="LibraryStatus" VerticalAlignment="Bottom" Severity="Error" />
+        </Grid>
+    </ScrollViewer>
 </Page>

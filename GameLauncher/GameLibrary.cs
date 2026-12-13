@@ -7,6 +7,9 @@ public sealed record GameEntry(Guid Id, string Name, string ExecutablePath, stri
 {
     public long PreviewStartMilliseconds { get; init; }
     public long? PreviewEndMilliseconds { get; init; }
+    public string? CoverArtworkPath { get; init; }
+    public string? HeroArtworkPath { get; init; }
+    public string? DefaultArtworkName { get; init; }
 }
 
 internal static class GameLibrary
