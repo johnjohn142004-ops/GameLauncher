@@ -235,6 +235,8 @@
                                             Click="ReturnAfterPlaying_Click"
                                             IsChecked="True"
                                             Text="Restore launcher when a game closes" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Click="CheckForUpdates_Click" Text="Check for updates" />
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>

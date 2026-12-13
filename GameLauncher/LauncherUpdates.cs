@@ -1,0 +1,204 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
+using Windows.ApplicationModel;
+using Windows.Management.Deployment;
+using Windows.Storage;
+
+namespace GameLauncher;
+
+internal sealed record LauncherUpdate(Version Version, Uri DownloadUri, long Size);
+
+internal static class LauncherUpdates
+{
+    private const string Repository = "johnjohn142004-ops/GameLauncher";
+    private const string BundleName = "Huntframe.msixbundle";
+    private const int NoPackageIdentity = unchecked((int)0x80073D54);
+    private static readonly HttpClient Http = new();
+
+    internal static Package? GetInstalledPackage()
+    {
+        try
+        {
+            var package = Package.Current;
+            return package.IsDevelopmentMode ? null : package;
+        }
+        catch (Exception ex) when (ex.HResult == NoPackageIdentity)
+        {
+            return null;
+        }
+    }
+
+    internal static Version GetVersion(Package package)
+    {
+        var version = package.Id.Version;
+        return new Version(version.Major, version.Minor, version.Build, version.Revision);
+    }
+
+    internal static async Task<LauncherUpdate?> CheckAsync(Version installedVersion, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
+        request.Headers.UserAgent.ParseAdd("Huntframe-Updater/1.0");
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+        using var response = await Http.SendAsync(request, timeout.Token).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        await using var body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+        using var release = await JsonDocument.ParseAsync(body, cancellationToken: timeout.Token).ConfigureAwait(false);
+        return ReadRelease(release.RootElement, installedVersion);
+    }
+
+    private static LauncherUpdate? ReadRelease(JsonElement metadata, Version installedVersion)
+    {
+        if (metadata.GetProperty("draft").GetBoolean() || metadata.GetProperty("prerelease").GetBoolean())
+        {
+            return null;
+        }
+
+        string? tag = metadata.GetProperty("tag_name").GetString();
+        if (tag is null || !tag.StartsWith('v') || !TryParsePackageVersion(tag[1..], out var version))
+        {
+            throw new InvalidDataException("The release tag must use a version such as v1.2.0.");
+        }
+
+        if (version <= installedVersion)
+        {
+            return null;
+        }
+
+        var downloadUri = new Uri($"https://github.com/{Repository}/releases/download/{Uri.EscapeDataString(tag)}/{BundleName}");
+        foreach (var asset in metadata.GetProperty("assets").EnumerateArray())
+        {
+            if (asset.GetProperty("name").GetString() == BundleName &&
+                asset.GetProperty("state").GetString() == "uploaded" &&
+                asset.GetProperty("size").TryGetInt64(out long size) && size > 0)
+            {
+                return new LauncherUpdate(version, downloadUri, size);
+            }
+        }
+
+        throw new InvalidDataException($"Release {tag} is missing {BundleName}.");
+    }
+
+    [SupportedOSPlatform("windows10.0.19041.0")]
+    internal static async Task InstallAsync(Package installedPackage, LauncherUpdate update,
+        IProgress<int?> progress, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(ApplicationData.Current.TemporaryFolder.Path, $"{Guid.NewGuid()}.msixbundle");
+        try
+        {
+            await DownloadAsync(update, path, progress, cancellationToken).ConfigureAwait(false);
+            using var bundle = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var identity = installedPackage.Id;
+            ValidateBundle(bundle, identity.Name, identity.Publisher, update.Version);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            progress.Report(null);
+            var manager = new PackageManager();
+            var options = new AddPackageOptions { DeferRegistrationWhenPackagesAreInUse = true };
+            var result = await manager.AddPackageByUriAsync(new Uri(path), options);
+            if (result.ExtendedErrorCode is { HResult: < 0 } error)
+            {
+                throw new InvalidOperationException(result.ErrorText, error);
+            }
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Could not remove the temporary update package: {ex.Message}");
+            }
+        }
+    }
+
+    private static async Task DownloadAsync(LauncherUpdate update, string path, IProgress<int?> progress,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(20));
+        var token = timeout.Token;
+        using var response = await Http.GetAsync(update.DownloadUri, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        await using var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
+        var buffer = new byte[65536];
+        long bytesWritten = 0;
+        int percent = 0;
+        int count;
+        while ((count = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+        {
+            bytesWritten += count;
+            if (bytesWritten > update.Size)
+            {
+                throw new InvalidDataException("The download is larger than the release package.");
+            }
+
+            await destination.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+            int nextPercent = (int)(bytesWritten * 100.0 / update.Size);
+            if (nextPercent != percent)
+            {
+                percent = nextPercent;
+                progress.Report(percent);
+            }
+        }
+
+        if (bytesWritten != update.Size)
+        {
+            throw new InvalidDataException("The update download is incomplete.");
+        }
+    }
+
+    private static void ValidateBundle(Stream file, string installedName, string installedPublisher, Version expectedVersion)
+    {
+        using var bundle = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
+        using var manifest = (bundle.GetEntry("AppxMetadata/AppxBundleManifest.xml") ??
+            throw new InvalidDataException("The download is missing its MSIX bundle manifest.")).Open();
+        using var reader = XmlReader.Create(manifest, new XmlReaderSettings { MaxCharactersInDocument = 1024 * 1024 });
+        XNamespace ns = "http://schemas.microsoft.com/appx/2013/bundle";
+        var root = XDocument.Load(reader).Root;
+        var identity = root?.Element(ns + "Identity");
+        if (root?.Name != ns + "Bundle" || (string?)identity?.Attribute("Name") != installedName ||
+            (string?)identity?.Attribute("Publisher") != installedPublisher)
+        {
+            throw new InvalidDataException("The update package does not match this Huntframe installation.");
+        }
+
+        var applications = root.Element(ns + "Packages")?.Elements(ns + "Package")
+            .Where(package => (string?)package.Attribute("Type") == "application").ToArray();
+        if (applications is not { Length: > 0 } || applications.Any(package =>
+            (string?)package.Attribute("Version") != expectedVersion.ToString() ||
+            package.Attribute("FileName") is not { Value: var fileName } || bundle.GetEntry(fileName) is null))
+        {
+            throw new InvalidDataException("The MSIX bundle must contain the application packages for the release version.");
+        }
+    }
+
+    private static bool TryParsePackageVersion(string value, out Version version)
+    {
+        version = new Version();
+        if (!Version.TryParse(value, out var parsed) || parsed.Build < 0 ||
+            parsed.Major is 0 or > ushort.MaxValue || parsed.Minor > ushort.MaxValue ||
+            parsed.Build > ushort.MaxValue || parsed.Revision > ushort.MaxValue)
+        {
+            return false;
+        }
+
+        version = new Version(parsed.Major, parsed.Minor, parsed.Build, Math.Max(0, parsed.Revision));
+        return value == version.ToString(parsed.Revision < 0 ? 3 : 4);
+    }
+}
