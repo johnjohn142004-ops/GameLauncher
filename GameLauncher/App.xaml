@@ -3,14 +3,44 @@
     x:Class="GameLauncher.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:GameLauncher">
+    RequestedTheme="Dark">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-                <!-- Other merged dictionaries here -->
             </ResourceDictionary.MergedDictionaries>
-            <!-- Other app resources here -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="LauncherCanvasBrush" Color="#0F141D" />
+                    <SolidColorBrush x:Key="LauncherPanelBrush" Color="#171F2B" />
+                    <SolidColorBrush x:Key="LauncherBorderBrush" Color="#2C394B" />
+                    <SolidColorBrush x:Key="LauncherIconBackgroundBrush" Color="#203143" />
+                    <SolidColorBrush x:Key="LauncherIconForegroundBrush" Color="#BFD1E7" />
+                    <SolidColorBrush x:Key="LauncherVideoBrush" Color="#090D14" />
+                    <LinearGradientBrush x:Key="LauncherPreviewPlaceholderBrush" StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#1D293B" Offset="0" />
+                        <GradientStop Color="#101723" Offset="0.65" />
+                        <GradientStop Color="#0D131E" Offset="1" />
+                    </LinearGradientBrush>
+                </ResourceDictionary>
+
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="LauncherCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherPanelBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LauncherIconBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherIconForegroundBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="LauncherVideoBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="LauncherPreviewPlaceholderBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <Color x:Key="SystemAccentColor">#38A179</Color>
+            <Color x:Key="SystemAccentColorLight1">#65C99F</Color>
+            <Color x:Key="SystemAccentColorLight2">#91EDC2</Color>
+            <Color x:Key="SystemAccentColorLight3">#B9F8D9</Color>
+            <Color x:Key="SystemAccentColorDark1">#247D5B</Color>
+            <Color x:Key="SystemAccentColorDark2">#185E43</Color>
+            <Color x:Key="SystemAccentColorDark3">#10432F</Color>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

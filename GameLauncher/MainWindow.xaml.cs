@@ -21,8 +21,8 @@ namespace GameLauncher
 
             AppWindow.SetIcon("Assets/AppIcon.ico");
 
-            // Navigate the root frame to the main page on startup.
-            RootFrame.Navigate(typeof(MainPage));
+            RootFrame.Navigate(typeof(MainPage), AppWindow.Id);
+            AppWindow.Closing += (_, _) => (RootFrame.Content as MainPage)?.ClosePreview();
         }
     }
 }

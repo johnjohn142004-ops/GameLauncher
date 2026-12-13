@@ -1,0 +1,64 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace GameLauncher;
+
+public sealed record GameEntry(Guid Id, string Name, string ExecutablePath, string? PreviewPath)
+{
+    public long PreviewStartMilliseconds { get; init; }
+    public long? PreviewEndMilliseconds { get; init; }
+}
+
+internal static class GameLibrary
+{
+    private static readonly string LibraryDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "GameLauncher",
+        "Library");
+
+    public static async Task<IReadOnlyList<GameEntry>> LoadAsync()
+    {
+        Directory.CreateDirectory(LibraryDirectory);
+        var games = new List<GameEntry>();
+        foreach (var path in Directory.EnumerateFiles(LibraryDirectory, "*.json"))
+        {
+            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, bufferSize: 4096, useAsync: true);
+            var game = await JsonSerializer.DeserializeAsync(file, LibraryJsonContext.Default.GameEntry);
+            if (game is null || game.Id == Guid.Empty ||
+                string.IsNullOrWhiteSpace(game.Name) || string.IsNullOrWhiteSpace(game.ExecutablePath))
+            {
+                throw new JsonException($"Invalid game entry in {Path.GetFileName(path)}.");
+            }
+
+            games.Add(game);
+        }
+
+        return games.OrderBy(game => game.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    public static async Task SaveAsync(GameEntry game)
+    {
+        Directory.CreateDirectory(LibraryDirectory);
+        var path = Path.Combine(LibraryDirectory, $"{game.Id}.json");
+        var temporaryPath = Path.Combine(LibraryDirectory, $"{Guid.NewGuid()}.tmp");
+        try
+        {
+            await using (var file = File.Create(temporaryPath))
+            {
+                await JsonSerializer.SerializeAsync(file, game, LibraryJsonContext.Default.GameEntry);
+            }
+
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+    }
+}
+
+[JsonSerializable(typeof(GameEntry))]
+internal partial class LibraryJsonContext : JsonSerializerContext
+{
+}
