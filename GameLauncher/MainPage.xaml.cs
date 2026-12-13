@@ -8,6 +8,7 @@ using System.Text.Json;
 using LibVLCSharp.Platforms.Windows;
 using LibVLCSharp.Shared;
 using Microsoft.UI;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -969,17 +970,23 @@ public sealed partial class MainPage : Page
                 WorkingDirectory = Path.GetDirectoryName(game.ExecutablePath),
                 UseShellExecute = true
             });
-
-            if (_player is not null)
-            {
-                StopPreview();
-                PreviewAudioButton.IsEnabled = false;
-                ShowPreviewMessage("Select Replay trailer in Library options to watch it again.");
-            }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
             ShowError("Could not start the game", ex);
+            return;
+        }
+
+        if (AppWindow.GetFromWindowId(_windowId)?.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.Minimize(activateWindow: false);
+        }
+
+        if (_player is not null)
+        {
+            StopPreview();
+            PreviewAudioButton.IsEnabled = false;
+            ShowPreviewMessage("Select Replay trailer in Library options to watch it again.");
         }
     }
 
