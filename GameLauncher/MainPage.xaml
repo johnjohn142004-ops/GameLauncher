@@ -80,7 +80,7 @@
                 <Border Background="{ThemeResource LauncherHeroFadeBrush}" />
             </Grid>
 
-            <Grid x:Name="LauncherLayout">
+            <Grid x:Name="LauncherLayout" XYFocusKeyboardNavigation="Enabled">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -223,6 +223,21 @@
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
+                            <Button
+                                AutomationProperties.Name="Launcher settings"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                ToolTipService.ToolTip="Launcher settings">
+                                <FontIcon FontSize="18" Glyph="&#xE713;" />
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="TopEdgeAlignedRight">
+                                        <ToggleMenuFlyoutItem
+                                            x:Name="ReturnAfterPlayingOption"
+                                            Click="ReturnAfterPlaying_Click"
+                                            IsChecked="True"
+                                            Text="Restore launcher when a game closes" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
                         </StackPanel>
                     </Grid>
 
@@ -231,12 +246,14 @@
                         Grid.Row="1"
                         AutomationProperties.Name="Games"
                         ContainerContentChanging="Games_ContainerContentChanging"
+                        ContextCanceled="Games_ContextCanceled"
                         ContextRequested="Games_ContextRequested"
                         IsEnabled="False"
                         IsItemClickEnabled="True"
                         ItemClick="Games_ItemClick"
                         Loaded="Games_Loaded"
                         Padding="0"
+                        PreviewKeyDown="Games_PreviewKeyDown"
                         ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                         ScrollViewer.HorizontalScrollMode="Enabled"
                         ScrollViewer.IsHorizontalRailEnabled="True"

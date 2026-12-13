@@ -8,6 +8,7 @@ using System.Text.Json;
 using LibVLCSharp.Platforms.Windows;
 using LibVLCSharp.Shared;
 using Microsoft.UI;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -20,6 +21,7 @@ using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.Graphics.Imaging;
 using Color = Windows.UI.Color;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace GameLauncher;
 
@@ -46,6 +48,7 @@ public sealed partial class MainPage : Page
     private const int HeroDecodeWidth = 2048;
 
     private readonly ObservableCollection<LauncherCard> _cards = [];
+    private readonly GameExitMonitor _gameExitMonitor = new();
     private WindowId _windowId;
     private LibVLC? _vlc;
     private MediaPlayer? _player;
@@ -218,6 +221,17 @@ public sealed partial class MainPage : Page
     private async void LoadLibrary(object sender, RoutedEventArgs e)
     {
         Loaded -= LoadLibrary;
+        Guid? lastPlayedGame = null;
+        try
+        {
+            ReturnAfterPlayingOption.IsChecked = LauncherPreferences.LoadReturnAfterPlaying();
+            lastPlayedGame = LauncherPreferences.LoadLastPlayedGame();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowError("Could not load launcher settings", ex);
+        }
+
         try
         {
             foreach (var game in await GameLibrary.LoadAsync())
@@ -238,8 +252,29 @@ public sealed partial class MainPage : Page
                 _cards.Add(WithArtwork(new LauncherCard("Last Orbit") { ThemeAccent = Color.FromArgb(255, 167, 134, 237) }));
             }
 
-            Games.SelectedIndex = 0;
+            var lastPlayedCard = lastPlayedGame is Guid id ? _cards.FirstOrDefault(card => card.Game?.Id == id) : null;
+            Games.SelectedItem = lastPlayedCard ?? _cards[0];
             SetEditing(false);
+            if (lastPlayedCard is not null)
+            {
+                Games.ScrollIntoView(lastPlayedCard);
+            }
+
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, FocusLibraryOnStartup);
+        }
+    }
+
+    private void FocusLibraryOnStartup()
+    {
+        if (XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is not null)
+        {
+            return;
+        }
+
+        var firstCard = Games.ContainerFromIndex(Games.SelectedIndex) as GridViewItem;
+        if (firstCard?.Focus(FocusState.Programmatic) != true)
+        {
+            GameActionButton.Focus(FocusState.Programmatic);
         }
     }
 
@@ -699,6 +734,34 @@ public sealed partial class MainPage : Page
 
     private void Games_ItemClick(object sender, ItemClickEventArgs e) => Games.SelectedItem = e.ClickedItem;
 
+    private async void Games_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        // WinUI reports a controller's accept button as Space and retains its identity in OriginalKey.
+        bool activatesCard = e.Key == VirtualKey.Enter || e.OriginalKey is VirtualKey.GamepadA or VirtualKey.NavigationAccept;
+        if (_isEditing || !activatesCard || XamlRoot is not { } root ||
+            FindGameContainer(FocusManager.GetFocusedElement(root) as DependencyObject) is not { } container ||
+            Games.ItemFromContainer(container) is not LauncherCard card)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (!e.KeyStatus.WasKeyDown)
+        {
+            await ActivateGameCardAsync(card);
+        }
+    }
+
+    private GridViewItem? FindGameContainer(DependencyObject? element)
+    {
+        while (element is not null && element != Games && element is not GridViewItem)
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return element as GridViewItem;
+    }
+
     private void Games_ContextRequested(UIElement sender, ContextRequestedEventArgs e)
     {
         if (_isEditing)
@@ -706,13 +769,13 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var element = e.OriginalSource as DependencyObject;
-        while (element is not null && element != Games && element is not GridViewItem)
+        var container = FindGameContainer(e.OriginalSource as DependencyObject);
+        if (container is null && !e.TryGetPosition(Games, out _) && XamlRoot is { } root)
         {
-            element = VisualTreeHelper.GetParent(element);
+            container = FindGameContainer(FocusManager.GetFocusedElement(root) as DependencyObject);
         }
 
-        if (element is not GridViewItem container || Games.ItemFromContainer(container) is not LauncherCard { Game: not null } card)
+        if (container is null || Games.ItemFromContainer(container) is not LauncherCard { Game: not null } card)
         {
             return;
         }
@@ -727,6 +790,14 @@ public sealed partial class MainPage : Page
         }
 
         LibraryOptionsMenu.ShowAt(container, options);
+    }
+
+    private void Games_ContextCanceled(UIElement sender, RoutedEventArgs e)
+    {
+        if (LibraryOptionsMenu.Target is GridViewItem)
+        {
+            LibraryOptionsMenu.Hide();
+        }
     }
 
     private async void Games_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -943,11 +1014,28 @@ public sealed partial class MainPage : Page
 
     private async void GameAction_Click(object sender, RoutedEventArgs e)
     {
-        if (Games.SelectedItem is not LauncherCard card)
+        if (Games.SelectedItem is LauncherCard card)
         {
-            return;
+            await ActivateGameCardAsync(card);
         }
+    }
 
+    private void ReturnAfterPlaying_Click(object sender, RoutedEventArgs e)
+    {
+        bool enabled = ReturnAfterPlayingOption.IsChecked;
+        try
+        {
+            LauncherPreferences.SaveReturnAfterPlaying(enabled);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ReturnAfterPlayingOption.IsChecked = !enabled;
+            ShowError("Could not save launcher settings", ex);
+        }
+    }
+
+    private async Task ActivateGameCardAsync(LauncherCard card)
+    {
         if (card.Game is not GameEntry game)
         {
             await AddGameAsync();
@@ -963,9 +1051,10 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        Process? process;
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(game.ExecutablePath)
+            process = Process.Start(new ProcessStartInfo(game.ExecutablePath)
             {
                 WorkingDirectory = Path.GetDirectoryName(game.ExecutablePath),
                 UseShellExecute = true
@@ -977,10 +1066,20 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        if (AppWindow.GetFromWindowId(_windowId)?.Presenter is OverlappedPresenter presenter)
+        _gameExitMonitor.Cancel();
+        try
         {
-            presenter.Minimize(activateWindow: false);
+            LauncherPreferences.SaveLastPlayedGame(game.Id);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowError("Could not remember the last-played game", ex);
+        }
+
+        var presenter = AppWindow.GetFromWindowId(_windowId)?.Presenter as OverlappedPresenter;
+        bool wasMaximized = presenter?.State == OverlappedPresenterState.Maximized;
+        presenter?.Minimize(activateWindow: false);
+        var watch = _gameExitMonitor.WatchAsync(process, () => RestoreAfterPlaying(wasMaximized));
 
         if (_player is not null)
         {
@@ -988,10 +1087,41 @@ public sealed partial class MainPage : Page
             PreviewAudioButton.IsEnabled = false;
             ShowPreviewMessage("Select Replay trailer in Library options to watch it again.");
         }
+
+        try
+        {
+            await watch;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            if (ReturnAfterPlayingOption.IsChecked)
+            {
+                ShowError("Could not watch for the game to close", ex);
+            }
+        }
+    }
+
+    private void RestoreAfterPlaying(bool wasMaximized)
+    {
+        if (!ReturnAfterPlayingOption.IsChecked ||
+            AppWindow.GetFromWindowId(_windowId)?.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+        {
+            return;
+        }
+
+        if (wasMaximized)
+        {
+            presenter.Maximize();
+        }
+        else
+        {
+            presenter.Restore(activateWindow: true);
+        }
     }
 
     internal void ClosePreview()
     {
+        _gameExitMonitor.Cancel();
         StopPreview();
         _vlc?.Dispose();
         _vlc = null;

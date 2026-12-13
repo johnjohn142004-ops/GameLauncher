@@ -14,10 +14,10 @@ public sealed record GameEntry(Guid Id, string Name, string ExecutablePath, stri
 
 internal static class GameLibrary
 {
-    private static readonly string LibraryDirectory = Path.Combine(
+    internal static readonly string DataDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GameLauncher",
-        "Library");
+        "GameLauncher");
+    private static readonly string LibraryDirectory = Path.Combine(DataDirectory, "Library");
 
     public static async Task<IReadOnlyList<GameEntry>> LoadAsync()
     {
