@@ -43,7 +43,7 @@ internal static class GameLibrary
     public static async Task SaveAsync(GameEntry game)
     {
         Directory.CreateDirectory(LibraryDirectory);
-        var path = Path.Combine(LibraryDirectory, $"{game.Id}.json");
+        var path = GetEntryPath(game.Id);
         var temporaryPath = Path.Combine(LibraryDirectory, $"{Guid.NewGuid()}.tmp");
         try
         {
@@ -59,6 +59,10 @@ internal static class GameLibrary
             File.Delete(temporaryPath);
         }
     }
+
+    public static void Remove(Guid id) => File.Delete(GetEntryPath(id));
+
+    private static string GetEntryPath(Guid id) => Path.Combine(LibraryDirectory, $"{id}.json");
 }
 
 [JsonSerializable(typeof(GameEntry))]

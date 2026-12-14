@@ -25,7 +25,7 @@ using VirtualKey = Windows.System.VirtualKey;
 
 namespace GameLauncher;
 
-public sealed record LauncherCard(string Name, GameEntry? Game = null)
+public sealed record LauncherCard(string Name, GameEntry Game)
 {
     public ImageSource? CardArtwork { get; init; }
     public ImageSource? HeroArtwork { get; init; }
@@ -35,8 +35,7 @@ public sealed record LauncherCard(string Name, GameEntry? Game = null)
     public bool UseLightIconPlate { get; init; }
     public bool HasCardArtwork => CardArtwork is not null;
     public bool ShowsIconArtwork => CardArtwork is null;
-    public bool HasGame => Game is not null;
-    public bool ShowGameIconPlaceholder => HasGame && GameIcon is null;
+    public bool ShowGameIconPlaceholder => GameIcon is null;
 }
 
 public sealed partial class MainPage : Page
@@ -245,15 +244,8 @@ public sealed partial class MainPage : Page
         }
         finally
         {
-            if (_cards.Count == 0)
-            {
-                _cards.Add(WithArtwork(new LauncherCard("Night Relay")));
-                _cards.Add(WithArtwork(new LauncherCard("Ember Coast") { ThemeAccent = Color.FromArgb(255, 237, 144, 80) }));
-                _cards.Add(WithArtwork(new LauncherCard("Last Orbit") { ThemeAccent = Color.FromArgb(255, 167, 134, 237) }));
-            }
-
-            var lastPlayedCard = lastPlayedGame is Guid id ? _cards.FirstOrDefault(card => card.Game?.Id == id) : null;
-            Games.SelectedItem = lastPlayedCard ?? _cards[0];
+            var lastPlayedCard = lastPlayedGame is Guid id ? _cards.FirstOrDefault(card => card.Game.Id == id) : null;
+            Games.SelectedItem = lastPlayedCard ?? _cards.FirstOrDefault();
             SetEditing(false);
             if (lastPlayedCard is not null)
             {
@@ -271,8 +263,8 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var firstCard = Games.ContainerFromIndex(Games.SelectedIndex) as GridViewItem;
-        if (firstCard?.Focus(FocusState.Programmatic) != true)
+        if (Games.SelectedItem is not LauncherCard card ||
+            Games.ContainerFromItem(card) is not GridViewItem container || !container.Focus(FocusState.Programmatic))
         {
             GameActionButton.Focus(FocusState.Programmatic);
         }
@@ -312,7 +304,7 @@ public sealed partial class MainPage : Page
             return card with { CardArtwork = customCover, HeroArtwork = customCover, CardBackdrop = null };
         }
 
-        var artwork = (card.Game?.DefaultArtworkName ?? card.Name).ToUpperInvariant() switch
+        var artwork = (card.Game.DefaultArtworkName ?? card.Name).ToUpperInvariant() switch
         {
             "NIGHT RELAY" => "NightRelay",
             "EMBER COAST" => "EmberCoast",
@@ -344,7 +336,7 @@ public sealed partial class MainPage : Page
             }
 
             var existingCard = _cards.FirstOrDefault(card =>
-                string.Equals(card.Game?.ExecutablePath, file.Path, StringComparison.OrdinalIgnoreCase));
+                string.Equals(card.Game.ExecutablePath, file.Path, StringComparison.OrdinalIgnoreCase));
             if (existingCard is not null)
             {
                 Games.SelectedItem = existingCard;
@@ -361,11 +353,6 @@ public sealed partial class MainPage : Page
             var game = new GameEntry(Guid.NewGuid(), name, file.Path, null);
             await GameLibrary.SaveAsync(game);
             var card = await LoadGameCardAsync(game);
-            if (_cards is [{ Game: null }, ..])
-            {
-                _cards.Clear();
-            }
-
             _cards.Add(card);
             Games.SelectedItem = card;
             Games.ScrollIntoView(card);
@@ -430,6 +417,55 @@ public sealed partial class MainPage : Page
         nameBox.Loaded += (_, _) => nameBox.SelectAll();
         nameBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(nameBox.Text);
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? nameBox.Text.Trim() : null;
+    }
+
+    private async void RemoveGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isEditing || Games.SelectedItem is not LauncherCard { Game: { } game })
+        {
+            return;
+        }
+
+        int index = Games.SelectedIndex;
+        SetEditing(true);
+        LibraryStatus.IsOpen = false;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "Remove game",
+                Content = new TextBlock
+                {
+                    Text = $"Remove \"{game.Name}\" from your library? The game and its files will stay on your computer.",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                PrimaryButtonText = "Remove",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = XamlRoot
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            GameLibrary.Remove(game.Id);
+            _cards.RemoveAt(index);
+            var nextCard = _cards.Count == 0 ? null : _cards[Math.Min(index, _cards.Count - 1)];
+            Games.SelectedItem = nextCard;
+            if (nextCard is not null)
+            {
+                Games.ScrollIntoView(nextCard);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowError("Could not remove the game", ex);
+        }
+        finally
+        {
+            SetEditing(false);
+        }
     }
 
     private async void ChooseCover_Click(object sender, RoutedEventArgs e) => await ChooseArtworkAsync(isCover: true);
@@ -541,7 +577,7 @@ public sealed partial class MainPage : Page
 
     private async Task SaveCardAsync(LauncherCard card, LauncherCard updatedCard)
     {
-        await GameLibrary.SaveAsync(updatedCard.Game!);
+        await GameLibrary.SaveAsync(updatedCard.Game);
         _cards[_cards.IndexOf(card)] = updatedCard;
         Games.SelectedItem = updatedCard;
     }
@@ -748,7 +784,7 @@ public sealed partial class MainPage : Page
         e.Handled = true;
         if (!e.KeyStatus.WasKeyDown)
         {
-            await ActivateGameCardAsync(card);
+            await LaunchGameAsync(card.Game);
         }
     }
 
@@ -775,7 +811,7 @@ public sealed partial class MainPage : Page
             container = FindGameContainer(FocusManager.GetFocusedElement(root) as DependencyObject);
         }
 
-        if (container is null || Games.ItemFromContainer(container) is not LauncherCard { Game: not null } card)
+        if (container is null || Games.ItemFromContainer(container) is not LauncherCard card)
         {
             return;
         }
@@ -1016,7 +1052,11 @@ public sealed partial class MainPage : Page
     {
         if (Games.SelectedItem is LauncherCard card)
         {
-            await ActivateGameCardAsync(card);
+            await LaunchGameAsync(card.Game);
+        }
+        else
+        {
+            await AddGameAsync();
         }
     }
 
@@ -1034,14 +1074,8 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async Task ActivateGameCardAsync(LauncherCard card)
+    private async Task LaunchGameAsync(GameEntry game)
     {
-        if (card.Game is not GameEntry game)
-        {
-            await AddGameAsync();
-            return;
-        }
-
         LibraryStatus.IsOpen = false;
         if (!File.Exists(game.ExecutablePath))
         {
@@ -1170,7 +1204,7 @@ public sealed partial class MainPage : Page
         LibraryOptionsButton.Visibility = game is null ? Visibility.Collapsed : Visibility.Visible;
         EditPreviewTimingButton.IsEnabled = !_isEditing && game?.PreviewPath is not null;
         ResetArtworkButton.IsEnabled = !_isEditing && game is { CoverArtworkPath: not null } or { HeroArtworkPath: not null };
-        GameActionButton.IsEnabled = !_isEditing && card is not null;
+        GameActionButton.IsEnabled = !_isEditing;
     }
 
     private void ShowError(string title, Exception exception)

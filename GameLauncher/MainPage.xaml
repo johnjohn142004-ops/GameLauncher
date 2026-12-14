@@ -220,6 +220,8 @@
                                         <MenuFlyoutItem x:Name="ChooseCoverButton" Click="ChooseCover_Click" Text="Choose cover image" />
                                         <MenuFlyoutItem x:Name="ChooseHeroButton" Click="ChooseHero_Click" Text="Choose hero image" />
                                         <MenuFlyoutItem x:Name="ResetArtworkButton" Click="ResetArtwork_Click" IsEnabled="False" Text="Use default artwork" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Click="RemoveGame_Click" Text="Remove game" />
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
@@ -323,8 +325,7 @@
                                                     VerticalContentAlignment="Stretch"
                                                     Content="{x:Bind}"
                                                     ContentTemplate="{StaticResource GameIconTile}"
-                                                    IsHitTestVisible="False"
-                                                    Visibility="{x:Bind HasGame}" />
+                                                    IsHitTestVisible="False" />
                                                 <TextBlock
                                                     Grid.Column="1"
                                                     Style="{StaticResource GameCardTitleStyle}"

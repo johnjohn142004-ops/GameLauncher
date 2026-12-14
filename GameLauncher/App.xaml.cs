@@ -30,8 +30,16 @@ namespace GameLauncher
         /// </summary>
         public App()
         {
+#if HUNTFRAME_INSTALLER
+            SetCurrentProcessExplicitAppUserModelID("Huntframe.Launcher");
+#endif
             InitializeComponent();
         }
+
+#if HUNTFRAME_INSTALLER
+        [System.Runtime.InteropServices.DllImport("shell32.dll", ExactSpelling = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+#endif
 
         /// <summary>
         /// Invoked when the application is launched.

@@ -12,7 +12,7 @@
   <Identity
     Name="29816d46-0bc0-4cd4-8d04-298ef0a60904"
     Publisher="CN=johnj"
-    Version="1.0.1.0" />
+    Version="1.0.2.0" />
 
   <mp:PhoneIdentity PhoneProductId="29816d46-0bc0-4cd4-8d04-298ef0a60904" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 

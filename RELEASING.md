@@ -1,5 +1,21 @@
 # Publish Huntframe updates
 
+## Windows EXE installer
+
+On Windows, install a .NET SDK that can build the project and Inno Setup 6.3 or later. Run the build script from the repository root.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\Build-Installer.ps1
+```
+
+The script reads the version from `GameLauncher/Package.appxmanifest` by default and writes `GameLauncher/bin/Installer/Huntframe-Setup-x64.exe`. Use `-Version 1.0.3.0` for an EXE-only version or `-InnoCompiler` to point to a different copy of `ISCC.exe`. The installer includes the x64 .NET, Windows App SDK, and LibVLC files and installs per user.
+
+Upload `Huntframe-Setup-x64.exe` to the public stable GitHub release with a matching tag, such as `v1.0.3` for `1.0.3.0`. Attach both installers to the same release if you ship both editions. The EXE edition's **Check for updates** opens the installer download when a newer version is available. Run the new installer to update in place. This edition installs without an MSIX publisher certificate. Windows may still show a reputation warning for an unsigned installer.
+
+Settings and the game library live under `%LOCALAPPDATA%\GameLauncher`. The installer preserves that directory during upgrades and uninstall, and imports missing files from the existing Huntframe MSIX data folder if Windows redirected them there. When switching from MSIX, run the EXE installer before uninstalling the MSIX so it can still access any redirected files.
+
+## MSIX installer
+
 Install a signed MSIX build that contains the updater once. On Windows 10 version 2004 or later, open Huntframe’s gear menu and choose **Check for updates**. Choose **Download and install** when an update appears. Once it is ready, close and reopen Huntframe. Windows verifies the package signature and applies the update under the existing package identity. [Microsoft MSIX signing guidance](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview)
 
 ## Build and publish a release

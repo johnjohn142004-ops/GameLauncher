@@ -17,6 +17,8 @@ internal static class LauncherUpdates
 {
     private const string Repository = "johnjohn142004-ops/GameLauncher";
     private const string BundleName = "Huntframe.msixbundle";
+    private const string InstallerName = "Huntframe-Setup-x64.exe";
+    private const string NoStableRelease = "No public stable Huntframe release is available on GitHub.";
     private const int NoPackageIdentity = unchecked((int)0x80073D54);
     private static readonly HttpClient Http = new();
 
@@ -39,7 +41,8 @@ internal static class LauncherUpdates
         return new Version(version.Major, version.Minor, version.Build, version.Revision);
     }
 
-    internal static async Task<LauncherUpdate?> CheckAsync(Version installedVersion, CancellationToken cancellationToken)
+    internal static async Task<LauncherUpdate?> CheckAsync(Version installedVersion, bool useInstaller,
+        CancellationToken cancellationToken, HttpClient? client = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -47,49 +50,85 @@ internal static class LauncherUpdates
         request.Headers.UserAgent.ParseAdd("Huntframe-Updater/1.0");
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
-        using var response = await Http.SendAsync(request, timeout.Token).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.NotFound)
+        try
         {
-            return null;
-        }
+            using var response = await (client ?? Http).SendAsync(request,
+                HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                throw new InvalidOperationException(NoStableRelease);
+            }
 
-        response.EnsureSuccessStatusCode();
-        await using var body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        using var release = await JsonDocument.ParseAsync(body, cancellationToken: timeout.Token).ConfigureAwait(false);
-        return ReadRelease(release.RootElement, installedVersion);
+            response.EnsureSuccessStatusCode();
+            await using var body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            using var release = await JsonDocument.ParseAsync(body, cancellationToken: timeout.Token).ConfigureAwait(false);
+            return ReadRelease(release.RootElement, installedVersion, useInstaller ? InstallerName : BundleName);
+        }
+        catch (HttpRequestException ex)
+        {
+            var message = ex.StatusCode is { } status
+                ? $"GitHub returned HTTP {(int)status}. Try again later."
+                : "Could not reach GitHub. Check your internet connection and try again.";
+            throw new InvalidOperationException(message, ex);
+        }
+        catch (IOException ex)
+        {
+            throw new InvalidOperationException("The connection to GitHub was interrupted. Try again.", ex);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("GitHub returned unreadable release information.", ex);
+        }
     }
 
-    private static LauncherUpdate? ReadRelease(JsonElement metadata, Version installedVersion)
+    private static LauncherUpdate? ReadRelease(JsonElement metadata, Version installedVersion, string assetName)
     {
-        if (metadata.GetProperty("draft").GetBoolean() || metadata.GetProperty("prerelease").GetBoolean())
+        if (metadata.ValueKind != JsonValueKind.Object ||
+            !metadata.TryGetProperty("draft", out var draft) || draft.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+            !metadata.TryGetProperty("prerelease", out var prerelease) || prerelease.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new InvalidDataException("GitHub returned incomplete release information.");
+        }
+
+        if (draft.GetBoolean() || prerelease.GetBoolean())
+        {
+            throw new InvalidOperationException(NoStableRelease);
+        }
+
+        string? tag = ReadString(metadata, "tag_name");
+        if (tag is null || !TryParseReleaseVersion(tag, out var version))
+        {
+            throw new InvalidDataException("The GitHub release has an invalid tag. Use a version such as v1.0.3 or 1.0.3.0.");
+        }
+
+        if (version <= NormalizeVersion(installedVersion))
         {
             return null;
         }
 
-        string? tag = metadata.GetProperty("tag_name").GetString();
-        if (tag is null || !tag.StartsWith('v') || !TryParsePackageVersion(tag[1..], out var version))
+        var expectedDownloadUrl = $"https://github.com/{Repository}/releases/download/{Uri.EscapeDataString(tag)}/{assetName}";
+        if (metadata.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
-            throw new InvalidDataException("The release tag must use a version such as v1.2.0.");
-        }
-
-        if (version <= installedVersion)
-        {
-            return null;
-        }
-
-        var downloadUri = new Uri($"https://github.com/{Repository}/releases/download/{Uri.EscapeDataString(tag)}/{BundleName}");
-        foreach (var asset in metadata.GetProperty("assets").EnumerateArray())
-        {
-            if (asset.GetProperty("name").GetString() == BundleName &&
-                asset.GetProperty("state").GetString() == "uploaded" &&
-                asset.GetProperty("size").TryGetInt64(out long size) && size > 0)
+            foreach (var asset in assets.EnumerateArray())
             {
-                return new LauncherUpdate(version, downloadUri, size);
+                if (asset.ValueKind == JsonValueKind.Object && ReadString(asset, "name") == assetName &&
+                    ReadString(asset, "state") == "uploaded" &&
+                    ReadString(asset, "browser_download_url") == expectedDownloadUrl &&
+                    asset.TryGetProperty("size", out var assetSize) && assetSize.ValueKind == JsonValueKind.Number &&
+                    assetSize.TryGetInt64(out long size) && size > 0)
+                {
+                    return new LauncherUpdate(version, new Uri(expectedDownloadUrl), size);
+                }
             }
         }
 
-        throw new InvalidDataException($"Release {tag} is missing {BundleName}.");
+        throw new InvalidDataException($"Release {tag} has no usable {assetName} download.");
     }
+
+    private static string? ReadString(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
+            ? property.GetString()
+            : null;
 
     [SupportedOSPlatform("windows10.0.19041.0")]
     internal static async Task InstallAsync(Package installedPackage, LauncherUpdate update,
@@ -188,8 +227,9 @@ internal static class LauncherUpdates
         }
     }
 
-    private static bool TryParsePackageVersion(string value, out Version version)
+    private static bool TryParseReleaseVersion(string tag, out Version version)
     {
+        var value = tag.StartsWith('v') || tag.StartsWith('V') ? tag[1..] : tag;
         version = new Version();
         if (!Version.TryParse(value, out var parsed) || parsed.Build < 0 ||
             parsed.Major is 0 or > ushort.MaxValue || parsed.Minor > ushort.MaxValue ||
@@ -198,7 +238,10 @@ internal static class LauncherUpdates
             return false;
         }
 
-        version = new Version(parsed.Major, parsed.Minor, parsed.Build, Math.Max(0, parsed.Revision));
+        version = NormalizeVersion(parsed);
         return value == version.ToString(parsed.Revision < 0 ? 3 : 4);
     }
+
+    private static Version NormalizeVersion(Version version) =>
+        new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
 }

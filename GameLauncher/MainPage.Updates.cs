@@ -35,6 +35,11 @@ public sealed partial class MainPage
         Package? installedPackage = null;
         LauncherUpdate? update = null;
         bool deploying = false;
+#if HUNTFRAME_INSTALLER
+        bool useInstaller = true;
+#else
+        bool useInstaller = false;
+#endif
 
         dialog.Closing += (_, args) =>
         {
@@ -56,17 +61,19 @@ public sealed partial class MainPage
         {
             try
             {
-                installedPackage = LauncherUpdates.GetInstalledPackage();
-                if (installedPackage is null)
+                installedPackage = useInstaller ? null : LauncherUpdates.GetInstalledPackage();
+                if (!useInstaller && installedPackage is null)
                 {
                     status.Text = "Install Huntframe from a signed MSIX package to use in-app updates.";
                     return;
                 }
 
-                var installedVersion = LauncherUpdates.GetVersion(installedPackage);
+                var installedVersion = installedPackage is null
+                    ? typeof(MainPage).Assembly.GetName().Version!
+                    : LauncherUpdates.GetVersion(installedPackage);
                 version.Text = $"Installed version {installedVersion}";
                 version.Visibility = Visibility.Visible;
-                if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+                if (!useInstaller && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
                 {
                     status.Text = "In-app updates require Windows 10 version 2004 or later.";
                     return;
@@ -78,7 +85,7 @@ public sealed partial class MainPage
                     return;
                 }
 
-                update = await LauncherUpdates.CheckAsync(installedVersion, checkCancellation.Token);
+                update = await LauncherUpdates.CheckAsync(installedVersion, useInstaller, checkCancellation.Token);
                 if (checkCancellation.IsCancellationRequested)
                 {
                     return;
@@ -91,7 +98,7 @@ public sealed partial class MainPage
                 }
 
                 status.Text = $"Version {update.Version} is available ({update.Size / (1024.0 * 1024):0.0} MB).";
-                dialog.PrimaryButtonText = "Download and install";
+                dialog.PrimaryButtonText = useInstaller ? "Download installer" : "Download and install";
                 dialog.IsPrimaryButtonEnabled = true;
             }
             catch (OperationCanceledException)
@@ -114,6 +121,26 @@ public sealed partial class MainPage
         dialog.PrimaryButtonClick += async (_, args) =>
         {
             args.Cancel = true;
+            if (useInstaller && update is not null)
+            {
+                dialog.IsPrimaryButtonEnabled = false;
+                try
+                {
+                    status.Text = await Windows.System.Launcher.LaunchUriAsync(update.DownloadUri)
+                        ? "Run the downloaded Huntframe installer to finish updating."
+                        : "Could not open the installer download.";
+                }
+                catch (Exception ex)
+                {
+                    status.Text = $"Could not open the installer download. {ex.Message}";
+                }
+                finally
+                {
+                    dialog.IsPrimaryButtonEnabled = true;
+                }
+                return;
+            }
+
             if (update is null || installedPackage is null || downloadCancellation is not null ||
                 !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
             {
